@@ -27,16 +27,28 @@ func (s *Session) beginExport(settings ExportSettings, chapters []Chapter, recor
 		s.update(func() { s.failLocked(errors.New("当前还没有可导出的章节。")) })
 		return
 	}
+	var op uint64
 	s.update(func() {
+		s.opSeq++
+		op = s.opSeq
 		s.setPhaseLocked(PhaseBuilding, "正在生成 EPUB…", "")
 		s.logfLocked(LogInfo, "开始生成 EPUB", fmt.Sprintf("%d 章", len(chapters)))
 	})
 	name := ExportFileName(settings.Title, len(chapters), settings.Total)
 
+	finish := func(fn func()) {
+		s.update(func() {
+			if !s.operationCurrentLocked(op) || s.phase != PhaseBuilding {
+				return
+			}
+			fn()
+		})
+	}
+
 	go func() {
 		data, err := BuildEPUB(settings, chapters)
 		if err != nil {
-			s.update(func() { s.failLocked(fmt.Errorf("EPUB 生成失败：%w", err)) })
+			finish(func() { s.failLocked(fmt.Errorf("EPUB 生成失败：%w", err)) })
 			return
 		}
 
@@ -44,11 +56,11 @@ func (s *Session) beginExport(settings ExportSettings, chapters []Chapter, recor
 		if askPath {
 			chosen, err := saveDialog(path)
 			if err != nil {
-				s.update(func() { s.failLocked(fmt.Errorf("保存失败：%w", err)) })
+				finish(func() { s.failLocked(fmt.Errorf("保存失败：%w", err)) })
 				return
 			}
 			if chosen == "" {
-				s.update(func() { s.setPhaseLocked(PhaseFinished, "已取消导出。", "") })
+				finish(func() { s.setPhaseLocked(PhaseFinished, "已取消导出。", "") })
 				return
 			}
 			path = chosen
@@ -57,18 +69,18 @@ func (s *Session) beginExport(settings ExportSettings, chapters []Chapter, recor
 			path += ".epub"
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			s.update(func() { s.failLocked(fmt.Errorf("保存失败：%w", err)) })
+			finish(func() { s.failLocked(fmt.Errorf("保存失败：%w", err)) })
 			return
 		}
 		if err := os.WriteFile(path, data, 0o644); err != nil {
-			s.update(func() { s.failLocked(fmt.Errorf("保存失败：%w", err)) })
+			finish(func() { s.failLocked(fmt.Errorf("保存失败：%w", err)) })
 			return
 		}
 		if recordID != "" && s.history != nil {
 			s.history.MarkExported(recordID, filepath.Base(path))
 		}
 
-		s.update(func() {
+		finish(func() {
 			s.lastSaved = path
 			s.logfLocked(LogDone, "EPUB 已导出", filepath.Base(path))
 			s.setPhaseLocked(PhaseFinished, "EPUB 已导出："+filepath.Base(path), "")

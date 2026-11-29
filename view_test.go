@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestWindowShowsTheInputAndTheSite(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1280, 820)
 
-	for _, want := range []string{"justnovel", "搜一本书", "69 书吧", "输入书名，回车。也可以粘贴书籍页或目录页地址。"} {
+	for _, want := range []string{"justnovel", "搜一本书", "69 书吧", "输入书名，回车。也可以粘贴书籍页、目录页或章节页地址。"} {
 		if !tt.HasText(want) {
 			t.Errorf("window does not show %q; texts: %q", want, tt.Texts())
 		}
@@ -105,7 +106,7 @@ func TestStalePageDoesNotReadTheCatalog(t *testing.T) {
 	*a.session.Input() = "https://www.69shuba.com/book/1/"
 	a.session.Submit()
 
-	a.session.catalogPageLoaded(stale)
+	a.session.catalogPageLoaded(stale, 0)
 	if a.session.Catalog() != nil {
 		t.Error("a stale page read a catalog")
 	}
@@ -453,6 +454,7 @@ func TestBrowserSearchKeepsThePanelOpen(t *testing.T) {
 // book is not treated as a blocked request.
 func TestEmptySearchDoesNotOpenTheBrowser(t *testing.T) {
 	a := testApp(t)
+	a.session.setPhase(PhaseSearching, "", "")
 
 	a.session.finishSearch(nil)
 
@@ -488,6 +490,50 @@ func TestBrowserSearchGivesUpWhenThePageNeverLoads(t *testing.T) {
 	}
 	if a.session.Busy() {
 		t.Error("the session is still busy after the deadline")
+	}
+}
+
+// TestFinishedSearchDoesNotCancelDownload is the regression for the shared
+// cancel slot: finishing a search used to clear the download's cancellation,
+// making Pause a no-op.
+func TestFinishedSearchDoesNotCancelDownload(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: sampleRefs(3)}
+	a.session.chapters = sampleChapters(1)
+	a.session.next = 1
+	ctx, cancel := context.WithCancel(context.Background())
+	a.session.downloadCancel = cancel
+	defer cancel()
+
+	a.session.mu.Lock()
+	a.session.searchCancel = func() {}
+	a.session.mu.Unlock()
+	a.session.setPhase(PhaseSearching, "", "")
+	a.session.finishSearch([]SearchHit{{Title: "结果"}})
+	a.session.setPhase(PhaseDownloading, "", "")
+
+	a.session.pauseDownload()
+	if ctx.Err() == nil {
+		t.Fatal("finishing a search left the download uncancellable")
+	}
+	if a.session.Phase() != PhasePaused {
+		t.Fatalf("phase = %v, want paused", a.session.Phase())
+	}
+}
+
+// TestOldBrowserSearchResultIsIgnored checks that an old page load cannot
+// replace the results of a newer search in the same phase.
+func TestOldBrowserSearchResultIsIgnored(t *testing.T) {
+	a := testApp(t)
+	a.session.searchThroughBrowser("旧书")
+	old := a.session.searchGeneration()
+	a.session.searchThroughBrowser("新书")
+	a.session.readSearchResults(old)
+	if len(a.session.Hits()) != 0 {
+		t.Fatal("an old browser search replaced the current results")
+	}
+	if a.session.Phase() != PhaseSearching {
+		t.Fatalf("phase = %v, want the newer search to remain active", a.session.Phase())
 	}
 }
 
@@ -547,5 +593,26 @@ func TestPauseThenResumeContinuesFromTheKeptChapter(t *testing.T) {
 	}
 	if a.session.Next() != 20 {
 		t.Errorf("next = %d, want 20", a.session.Next())
+	}
+}
+
+func TestMinimumWindowKeepsPrimaryControlsVisible(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title:  "苟在武道世界成圣之一个特别长的书名用来检查工具栏收缩",
+		Author: "南山南", SourceURL: "https://www.69shuba.com/book/90028/",
+		Chapters: sampleRefs(120),
+	}
+	a.session.chapters = sampleChapters(47)
+	a.session.setPhase(PhasePaused, "已暂停", "")
+	tt := ui.NewTester(a.view, 980, 620)
+	for _, label := range []string{"历史", "继续下载"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%s is missing at the minimum window size", label)
+		}
+		if r.X < 0 || r.Y < 0 || r.X+r.W > 980 || r.Y+r.H > 76 {
+			t.Errorf("%s is clipped or outside the toolbar: %+v", label, r)
+		}
 	}
 }

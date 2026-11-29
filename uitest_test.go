@@ -61,16 +61,34 @@ func TestShootMoreMenu(t *testing.T) {
 
 	a := testApp(t)
 	for _, state := range shootStates {
-		if state.name == "05-paused" {
+		if state.name == "04-finished" {
 			state.build(a)
 			break
 		}
 	}
 	tt := ui.NewTester(a.view, 1280, 820)
 	tt.Frame()
-	// The more button ends the status bar: 20 from the right edge, 28 wide.
-	tt.ClickAt(1280-20-14, 820-26)
+	// The more button ends the status bar: 16 for the stage's padding and
+	// 20 for the rail's, then half of its 28pt width.
+	tt.ClickAt(1280-16-20-14, 820-16-26)
 	tt.Frame()
+
+	// The headless renderer cannot paint a native popover, so the items are
+	// checked where they are built.
+	menu := tt.Menu()
+	want := []string{"在访达中显示", "查看已下载章节"}
+	for _, item := range want {
+		found := false
+		for _, got := range menu {
+			if got == item {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("status bar menu %v does not contain %q", menu, item)
+		}
+	}
 
 	file, err := os.Create(filepath.Join(out, "13-more-menu.png"))
 	if err != nil {
@@ -80,6 +98,48 @@ func TestShootMoreMenu(t *testing.T) {
 	if err := png.Encode(file, tt.Image()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestShootButtonStates renders the primary button hovered and pressed, so
+// its feedback can be judged from the same evidence as the rest.
+func TestShootButtonStates(t *testing.T) {
+	if os.Getenv("SHOOT") == "" {
+		t.Skip("set SHOOT=1 to render the frames")
+	}
+	out := filepath.Join(".oil-ui", "shots")
+
+	a := testApp(t)
+	for _, state := range shootStates {
+		if state.name == "05-paused" {
+			state.build(a)
+			break
+		}
+	}
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	rect, ok := tt.Find("继续下载")
+	if !ok {
+		t.Fatal("primary button not found")
+	}
+	cx, cy := rect.X+rect.W/2, rect.Y+rect.H/2
+	shoot := func(name string) {
+		file, err := os.Create(filepath.Join(out, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := png.Encode(file, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tt.Move(cx, cy)
+	tt.Frame()
+	shoot("16-primary-hover")
+	tt.Press(cx, cy)
+	tt.Frame()
+	shoot("17-primary-pressed")
+	tt.Release(cx, cy)
+	tt.Frame()
 }
 
 var shootStates = []shootState{
@@ -210,9 +270,7 @@ var shootStates = []shootState{
 				panic(err)
 			}
 		}
-		a.historyList = a.history.List()
-		a.selectedID = "r1"
-		a.showHistory = true
+		a.openHistoryRecord("r1")
 	}},
 	{"09-chapters-dialog", func(a *app) {
 		a.session.catalog = &BookCatalog{
@@ -253,10 +311,74 @@ var shootStates = []shootState{
 		a.showChapters = true
 		a.editChapters = true
 	}},
+	{"19-long-history", func(a *app) {
+		a.session.catalog = &BookCatalog{
+			Title:     "苟在武道世界成圣",
+			Author:    "南山南",
+			SourceURL: "https://www.69shuba.com/book/90028/",
+			Chapters:  sampleRefs(120),
+		}
+		rec := HistoryRecord{
+			ID:            "r-long",
+			Title:         "苟在武道世界成圣之一本名字特别长的书用来检查详情换行",
+			Author:        "一个名字特别长的作者用来检查换行并且看看两行之后会不会把下面的信息挤出去",
+			SourceURL:     "https://www.example.com/very/long/path/to/the/book/page/that/should/not/overflow/the/sheet",
+			TotalChapters: 1214,
+			Chapters:      sampleChapters(155),
+			CreatedAt:     time.Date(2026, 11, 2, 21, 0, 0, 0, time.Local),
+			UpdatedAt:     time.Date(2026, 11, 23, 18, 51, 0, 0, time.Local),
+			Settings:      ExportSettings{Title: "苟在武道世界成圣之一本名字特别长的书用来检查详情换行", BodyFont: FontSongti},
+		}
+		if _, err := a.history.Save(rec); err != nil {
+			panic(err)
+		}
+		a.openHistoryRecord(rec.ID)
+	}},
+	{"20-long-results", func(a *app) {
+		*a.session.Input() = "武道世界成圣之特别长的搜索词"
+		a.session.hits = []SearchHit{
+			{Title: "苟在武道世界成圣之一本名字特别长的书用来检查搜索结果行的截断", Author: "一个名字特别长的作者", URL: "https://www.69shuba.com/book/90028/"},
+			{Title: "武道宗师", Author: "爱潜水的乌贼", URL: "https://www.69shuba.com/book/1/"},
+			{Title: "武道独尊", Author: "纯情犀利哥", URL: "https://www.69shuba.com/book/2/"},
+		}
+	}},
+	{"21-long-catalog", func(a *app) {
+		refs := sampleRefs(3)
+		refs[0].Title = "第1章 这是一个特别长的章节标题用来检查目录行的截断和行高是否稳定"
+		a.session.catalog = &BookCatalog{
+			Title:     "苟在武道世界成圣",
+			Author:    "南山南",
+			SourceURL: "https://www.69shuba.com/book/90028/",
+			Chapters:  refs,
+		}
+		a.session.setPhase(PhaseCatalogReady, "目录已就绪。", "")
+	}},
+	{"22-many-history", func(a *app) {
+		for i := 0; i < 8; i++ {
+			rec := HistoryRecord{
+				ID:            "m" + itoa(i),
+				Title:         "第" + itoa(i+1) + "本下载记录",
+				Author:        "作者" + itoa(i+1),
+				SourceURL:     "https://www.69shuba.com/book/" + itoa(100+i) + "/",
+				TotalChapters: 100 + i*17,
+				Chapters:      sampleChapters(20 + i*9),
+				CreatedAt:     time.Date(2026, 11, 2, 21, 0, 0, 0, time.Local),
+				UpdatedAt:     time.Date(2026, 11, 20, 22, 30, 0, 0, time.Local),
+				Settings:      ExportSettings{Title: "第" + itoa(i+1) + "本下载记录", BodyFont: FontSongti},
+			}
+			if _, err := a.history.Save(rec); err != nil {
+				panic(err)
+			}
+		}
+		a.openHistoryRecord("m0")
+	}},
 	{"11-stop-alert", func(a *app) {
+		pausedBook(a)
 		a.pendingStop = true
 	}},
 	{"12-delete-alert", func(a *app) {
+		pausedBook(a)
+		a.showHistory = true
 		a.pendingDelete = true
 	}},
 	{"06-failed", func(a *app) {
@@ -272,8 +394,35 @@ var shootStates = []shootState{
 		a.session.startedAt = time.Now().Add(-4 * time.Minute)
 		seedLog(a, 47)
 		a.session.logf(LogError, "下载中断", "第 48 章请求被站点拦截，重试 3 次后仍失败。")
+		a.session.progress = &Progress{
+			Completed: 47, Total: 120,
+			CurrentTitle: "第48章 断剑", CurrentIndex: 48,
+			LastTitle: "第47章 夜行", LastIndex: 47, HasLast: true,
+		}
 		a.session.setPhase(PhaseFailed, "下载中断。", "第 48 章请求被站点拦截，重试 3 次后仍失败。")
 	}},
+}
+
+// pausedBook is the state a confirmation is normally raised from: a book
+// halfway through, paused, with its log behind it.
+func pausedBook(a *app) {
+	*a.session.Input() = "https://www.69shuba.com/book/90028/"
+	a.session.catalog = &BookCatalog{
+		Title:     "苟在武道世界成圣",
+		Author:    "南山南",
+		SourceURL: "https://www.69shuba.com/book/90028/",
+		Chapters:  sampleRefs(120),
+	}
+	a.session.chapters = sampleChapters(47)
+	a.session.next = 47
+	a.session.startedAt = time.Now().Add(-4 * time.Minute)
+	seedLog(a, 47)
+	a.session.setPhase(PhasePaused, "已暂停，保留 47 / 120 章。", "")
+	a.session.progress = &Progress{
+		Completed: 47, Total: 120,
+		CurrentTitle: "第48章 断剑", CurrentIndex: 48,
+		LastTitle: "第47章 夜行", LastIndex: 47, HasLast: true,
+	}
 }
 
 // seedLog fills the log with the kind of lines a real run leaves behind, so
@@ -319,4 +468,61 @@ func sampleChapters(n int) []Chapter {
 		out[i] = Chapter{Title: ref.Title, Order: ref.Order, PlainText: "正文"}
 	}
 	return out
+}
+
+// TestShootResponsiveStates renders the smallest supported window and a long
+// book identity, so a material change cannot hide a squeezed control.
+func TestShootResponsiveStates(t *testing.T) {
+	if os.Getenv("SHOOT") == "" {
+		t.Skip("set SHOOT=1 to render the frames")
+	}
+	out := filepath.Join(".oil-ui", "shots")
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title:  "苟在武道世界成圣之一个特别长的书名用来检查工具栏收缩",
+		Author: "南山南", SourceURL: "https://www.69shuba.com/book/90028/",
+		Chapters: sampleRefs(120),
+	}
+	a.session.chapters = sampleChapters(47)
+	a.session.next = 47
+	a.session.setPhase(PhasePaused, "已暂停，保留 47 / 120 章。", "")
+	a.session.progress = &Progress{Completed: 47, Total: 120}
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"14-min-window", 980, 620}, {"15-normal-window", 1180, 760}} {
+		tt := ui.NewTester(a.view, size.w, size.h)
+		tt.Frame()
+		file, err := os.Create(filepath.Join(out, size.name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(file, tt.Image()); err != nil {
+			file.Close()
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The widest sheet at the smallest window: it must center under the
+	// toolbar, not hang over the sidebar.
+	h := testApp(t)
+	for _, state := range shootStates {
+		if state.name == "08-history-dialog" {
+			state.build(h)
+			break
+		}
+	}
+	tt := ui.NewTester(h.view, 980, 620)
+	tt.Frame()
+	file, err := os.Create(filepath.Join(out, "18-history-min-window.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := png.Encode(file, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
 }

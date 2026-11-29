@@ -147,8 +147,9 @@ func (s *Session) openSourceLocked() {
 	// out of the way unless the site asks for a human.
 	s.navSeq++
 	seq := s.navSeq
+	op := s.opSeq
 	s.setPhaseLocked(PhaseParsing, "正在读取目录…", "")
-	s.panel.OnLoaded(func() { s.catalogPageLoaded(seq) })
+	s.panel.OnLoaded(func() { s.catalogPageLoaded(seq, op) })
 	s.panel.Open(page.String())
 }
 
@@ -172,9 +173,9 @@ func (s *Session) adoptForAddressLocked(text string) (Source, bool) {
 // busy", and the phase that waits for exactly this callback counted as busy,
 // so the load could never start. It now checks the navigation it belongs to
 // and the phase it expects, and nothing else.
-func (s *Session) catalogPageLoaded(seq int) {
+func (s *Session) catalogPageLoaded(seq int, op uint64) {
 	s.update(func() {
-		if seq != s.navSeq {
+		if !s.operationCurrentLocked(op) || seq != s.navSeq {
 			return // a page from an earlier attempt
 		}
 		if s.phase != PhaseParsing {
@@ -183,13 +184,13 @@ func (s *Session) catalogPageLoaded(seq int) {
 		if s.catalog != nil {
 			return // already read
 		}
-		s.readCatalogLocked()
+		s.readCatalogLocked(op)
 	})
 }
 
 // readCatalogLocked reads the catalog through the browser's cookies. The
 // caller holds the lock.
-func (s *Session) readCatalogLocked() {
+func (s *Session) readCatalogLocked(op uint64) {
 	page := s.source.CatalogURL(s.input)
 	if page == nil {
 		s.failLocked(errors.New(s.source.InvalidText))
@@ -199,27 +200,40 @@ func (s *Session) readCatalogLocked() {
 	source, panel := s.source, s.panel
 	s.setPhaseLocked(PhaseParsing, "正在读取目录…", "")
 
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	s.catalogCancel = cancel
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
 		html, cookies, agent, err := panel.Sync(ctx)
 		if err != nil {
-			s.update(func() { s.catalogFailedLocked(err) })
+			s.update(func() {
+				if s.operationCurrentLocked(op) && s.phase == PhaseParsing {
+					s.catalogCancel = nil
+					s.catalogFailedLocked(err)
+				}
+			})
 			return
 		}
 
 		crawler := NewCrawler(source, agent, page.String(), cookies, panel.LoadHTML)
 		catalog, err := crawler.FetchCatalog(ctx, page.String(), html)
 		if err != nil {
-			s.update(func() { s.catalogFailedLocked(err) })
+			s.update(func() {
+				if s.operationCurrentLocked(op) && s.phase == PhaseParsing {
+					s.catalogCancel = nil
+					s.catalogFailedLocked(err)
+				}
+			})
 			return
 		}
 
 		s.update(func() {
-			if s.phase != PhaseParsing {
+			if !s.operationCurrentLocked(op) || s.phase != PhaseParsing {
 				return
 			}
+			s.catalogCancel = nil
+			s.panel.ClearLoaded()
 			s.keepEditableMetadataLocked(catalog)
 			s.logfLocked(LogInfo, "目录已就绪", fmt.Sprintf("共 %d 章", len(s.catalog.Chapters)))
 			s.setPhaseLocked(PhaseCatalogReady,
@@ -279,23 +293,36 @@ func (s *Session) search() {
 		return
 	}
 
+	// A new search supersedes the previous one, including its browser timer.
+	if s.searchCancel != nil {
+		s.searchCancel()
+		s.searchCancel = nil
+	}
+	if s.searchDeadline != nil {
+		s.searchDeadline.Stop()
+		s.searchDeadline = nil
+	}
+	s.opSeq++
 	s.hits = nil
 	s.logResetLocked()
 	s.logfLocked(LogInfo, "搜索", query)
 
 	ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
-	s.cancel = cancel
+	s.searchCancel = cancel
+	op := s.opSeq
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("正在 %s 搜索「%s」…", s.source.Name, query), "")
 
 	source := s.source
 	s.mu.Unlock()
 
 	go func() {
+		defer cancel()
 		hits, blocked, err := searchDirectly(ctx, source, query)
 		s.update(func() {
-			if s.phase != PhaseSearching {
+			if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
 				return // cancelled, or replaced by a newer search
 			}
+			s.searchCancel = nil
 			switch {
 			case err != nil && ctx.Err() != nil:
 				s.logfLocked(LogWarn, "搜索超时", err.Error())
@@ -304,9 +331,9 @@ func (s *Session) search() {
 				s.logfLocked(LogError, "搜索失败", err.Error())
 				s.failLocked(err)
 			case blocked:
-				s.searchThroughBrowserLocked(query)
+				s.searchThroughBrowserLocked(query, op)
 			default:
-				s.finishSearchLocked(hits)
+				s.finishSearchForOperationLocked(op, hits)
 			}
 		})
 	}()
@@ -322,19 +349,20 @@ const searchTimeout = 45 * time.Second
 func (s *Session) searchThroughBrowser(query string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.searchThroughBrowserLocked(query)
+	s.opSeq++
+	s.searchThroughBrowserLocked(query, s.opSeq)
 }
 
-func (s *Session) searchThroughBrowserLocked(query string) {
+func (s *Session) searchThroughBrowserLocked(query string, op uint64) {
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("在浏览器里搜索「%s」…", query), "")
-	s.panel.OnLoaded(func() { s.readSearchResults() })
+	s.panel.OnLoaded(func() { s.readSearchResults(op) })
 	if s.source.Kind == SourceSto9 {
 		s.panel.Open("https://sto9.com/")
 		s.panel.SubmitSearchAfterLoad(query)
 	} else {
 		s.panel.Open(s.source.searchURL(query))
 	}
-	s.armSearchDeadline()
+	s.armSearchDeadline(op)
 }
 
 // armSearchDeadline ends a browser search that never answers.
@@ -343,12 +371,16 @@ func (s *Session) searchThroughBrowserLocked(query string) {
 // never fires, so nothing reads the results and the window sits on "处理中…"
 // with no way out. The deadline turns that into a message the user can act on
 // (solve the check, then search again) instead of a spinner that never stops.
-func (s *Session) armSearchDeadline() {
-	time.AfterFunc(browserSearchTimeout, func() {
+func (s *Session) armSearchDeadline(op uint64) {
+	if s.searchDeadline != nil {
+		s.searchDeadline.Stop()
+	}
+	s.searchDeadline = time.AfterFunc(browserSearchTimeout, func() {
 		s.update(func() {
-			if s.phase != PhaseSearching {
+			if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
 				return // it answered, or the user moved on
 			}
+			s.searchDeadline = nil
 			s.panel.ClearLoaded()
 			s.logfLocked(LogWarn, "搜索超时", "站点页面没有加载完")
 			s.setPhaseLocked(PhaseFailed, "站点页面没有加载完，可能需要人工验证。",
@@ -362,14 +394,14 @@ func (s *Session) armSearchDeadline() {
 const browserSearchTimeout = 90 * time.Second
 
 // readSearchResults parses what the panel is showing into books.
-func (s *Session) readSearchResults() {
+func (s *Session) readSearchResults(op uint64) {
 	s.update(func() {
-		if s.phase != PhaseSearching {
+		if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
 			return
 		}
 		html := s.panel.HTML()
 		base := mustParseURL(s.panel.URL())
-		s.finishSearchLocked(s.source.parseSearch(html, base))
+		s.finishSearchForOperationLocked(op, s.source.parseSearch(html, base))
 	})
 }
 
@@ -379,10 +411,31 @@ func (s *Session) readSearchResults() {
 func (s *Session) finishSearch(hits []SearchHit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.finishSearchForOperationLocked(s.opSeq, hits)
+}
+
+// finishSearchForOperationLocked applies a result only if it belongs to the
+// active search. The caller holds the lock.
+func (s *Session) finishSearchForOperationLocked(op uint64, hits []SearchHit) {
+	if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
+		return
+	}
 	s.finishSearchLocked(hits)
 }
 
+// searchGeneration is the operation token a search result must carry. Tests
+// and browser callbacks use it to prove an old result cannot win a race.
+func (s *Session) searchGeneration() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.opSeq
+}
+
 func (s *Session) finishSearchLocked(hits []SearchHit) {
+	if s.searchDeadline != nil {
+		s.searchDeadline.Stop()
+		s.searchDeadline = nil
+	}
 	s.panel.ClearLoaded()
 	s.hits = hits
 	if len(hits) == 0 {
@@ -411,9 +464,13 @@ func (s *Session) pickHit(hit SearchHit) {
 func (s *Session) cancelSearch() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
+	if s.searchCancel != nil {
+		s.searchCancel()
+		s.searchCancel = nil
+	}
+	if s.searchDeadline != nil {
+		s.searchDeadline.Stop()
+		s.searchDeadline = nil
 	}
 	s.hits = nil
 	s.input = ""
@@ -471,7 +528,7 @@ func (s *Session) launchDownloadLocked() {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
+	s.downloadCancel = cancel
 	s.stopping.Store(false)
 	s.startedAt = time.Now()
 	s.startCount = len(job.Done)
@@ -507,9 +564,9 @@ func (s *Session) pauseDownload() {
 		s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.recordID)
 	}
 
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
+	if s.downloadCancel != nil {
+		s.downloadCancel()
+		s.downloadCancel = nil
 	}
 	total := 0
 	if s.catalog != nil {
@@ -529,9 +586,9 @@ func (s *Session) stopDownload() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopping.Store(true)
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
+	if s.downloadCancel != nil {
+		s.downloadCancel()
+		s.downloadCancel = nil
 	}
 	if s.catalog != nil && len(s.chapters) > 0 {
 		s.saveHistoryLocked(*s.catalog, s.chapters, s.recordID)

@@ -33,18 +33,19 @@ type LogLine struct {
 // oldest lines fall off the top; the run's tail is what matters.
 const maxLogLines = 400
 
-// shortDuration formats a duration the way the log's column does.
+// shortDuration formats a duration the way the log's column does: the
+// window speaks Chinese, so the units do too.
 func shortDuration(d time.Duration) string {
 	if d < time.Minute {
-		return fmt.Sprintf("%ds", int(d.Seconds()+0.5))
+		return fmt.Sprintf("%d 秒", int(d.Seconds()+0.5))
 	}
 	if d < time.Hour {
-		return fmt.Sprintf("%dm", int(d.Minutes()+0.5))
+		return fmt.Sprintf("%d 分", int(d.Minutes()+0.5))
 	}
 	hours := int(d.Hours())
 	minutes := int(d.Minutes()) - hours*60
 	if minutes == 0 {
-		return fmt.Sprintf("%dh", hours)
+		return fmt.Sprintf("%d 小时", hours)
 	}
-	return fmt.Sprintf("%dh%dm", hours, minutes)
+	return fmt.Sprintf("%d 小时 %d 分", hours, minutes)
 }

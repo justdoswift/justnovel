@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,6 +41,8 @@ type app struct {
 
 	showHistory    bool
 	historyList    []HistorySummary
+	historyState   ui.ListState
+	historyReveal  bool
 	selectedID     string
 	historyCover   ui.ImageSource
 	historyCoverID string
@@ -59,6 +62,18 @@ func newApp(session *Session, panel Panel, history *History) *app {
 }
 
 // openExportDialog opens the export settings of the current session.
+// revealSaved shows the last exported EPUB in Finder, selected in its folder:
+// the step after an export is opening the file, not reading a path.
+func (a *app) revealSaved() {
+	path := a.session.LastSaved()
+	if path == "" {
+		return
+	}
+	// The app is macOS only; the file was written moments ago, and if Finder
+	// itself fails there is nothing the window can usefully say about it.
+	_ = exec.Command("open", "-R", path).Run()
+}
+
 func (a *app) openExportDialog() {
 	if a.session.Catalog() == nil || len(a.session.Chapters()) == 0 {
 		return
@@ -150,6 +165,7 @@ func (a *app) openHistory() {
 		}
 	}
 	a.selectHistory(a.selectedID)
+	a.historyReveal = true
 }
 
 // openHistoryRecord opens the history dialog on one record, for a row of the

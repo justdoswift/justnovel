@@ -45,11 +45,13 @@ func main() {
 			Height:    760,
 			MinWidth:  980,
 			MinHeight: 620,
-			// The view draws its own title bar under the traffic lights, and
-			// the sidebar sits on the window's material.
+			// The view draws its own title bar under the traffic lights. The
+			// window uses the system's Liquid Glass where macOS provides it;
+			// the glass plugin supplies the same material to native panes.
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
-			Vibrancy:        mygo.VibrancySidebar,
-			BackgroundColor: "#ffffff",
+			Vibrancy:        mygo.VibrancyGlass,
+			VibrancyTint:    "rgba(255, 255, 255, 0.08)",
+			BackgroundColor: "#eef0f4",
 			Hidden:          true,
 			Content:         ui.View(window.view),
 		})

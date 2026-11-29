@@ -56,7 +56,17 @@ type Session struct {
 	// previous attempt cannot read a catalog the user no longer wants.
 	navSeq int
 
-	cancel context.CancelFunc
+	// Each operation owns its cancellation. Sharing one cancel function let a
+	// completed search clear the download's cancellation, so Pause looked like
+	// it worked but could not stop the run.
+	searchCancel   context.CancelFunc
+	catalogCancel  context.CancelFunc
+	downloadCancel context.CancelFunc
+	exportCancel   context.CancelFunc
+	searchDeadline *time.Timer
+	// opSeq invalidates every outstanding asynchronous result when the user
+	// starts a different operation or switches sites.
+	opSeq uint64
 	// stopping tells the download goroutine that the run was stopped on
 	// purpose, rather than paused. It is atomic because the goroutine reads it
 	// while the UI thread writes it, without taking the lock.
@@ -78,7 +88,6 @@ type Session struct {
 
 	lastSaved string
 	lastErr   error
-
 }
 
 // NewSession starts a session on a site, with nothing open.
@@ -216,7 +225,7 @@ func (s *Session) CanResume() bool {
 }
 
 func (s *Session) canResumeLocked() bool {
-	if s.catalog == nil || s.cancel != nil {
+	if s.catalog == nil || s.downloadCancel != nil {
 		return false
 	}
 	if s.phase != PhasePaused && s.phase != PhaseFailed {
@@ -272,9 +281,6 @@ func (s *Session) setPhaseLocked(phase Phase, message, detail string) {
 	s.phase = phase
 	s.message = message
 	s.detail = detail
-	if !phase.Busy() {
-		s.cancel = nil
-	}
 }
 
 // failLocked records an error and the phase it leaves the session in.
@@ -286,10 +292,7 @@ func (s *Session) failLocked(err error) {
 // resetLocked forgets the book and its chapters, and stops whatever was
 // running.
 func (s *Session) resetLocked() {
-	if s.cancel != nil {
-		s.cancel()
-	}
-	s.cancel = nil
+	s.invalidateOperationsLocked()
 	s.stopping.Store(false)
 	s.catalog = nil
 	s.chapters = nil
@@ -301,6 +304,40 @@ func (s *Session) resetLocked() {
 	s.startedAt = time.Time{}
 	s.startCount = 0
 	s.setPhaseLocked(PhaseIdle, "", "")
+}
+
+// invalidateOperationsLocked cancels work that belongs to the previous book or
+// operation. It is deliberately separate from reset: pausing must not cancel a
+// search or export, and finishing one operation must not cancel another.
+func (s *Session) invalidateOperationsLocked() {
+	s.opSeq++
+	if s.searchCancel != nil {
+		s.searchCancel()
+		s.searchCancel = nil
+	}
+	if s.catalogCancel != nil {
+		s.catalogCancel()
+		s.catalogCancel = nil
+	}
+	if s.downloadCancel != nil {
+		s.downloadCancel()
+		s.downloadCancel = nil
+	}
+	if s.exportCancel != nil {
+		s.exportCancel()
+		s.exportCancel = nil
+	}
+	if s.searchDeadline != nil {
+		s.searchDeadline.Stop()
+		s.searchDeadline = nil
+	}
+}
+
+// operationCurrentLocked reports whether a result still belongs to the active
+// operation. The phase check alone is not enough: a later search can be in the
+// same phase as the one whose result just arrived.
+func (s *Session) operationCurrentLocked(seq uint64) bool {
+	return seq == s.opSeq
 }
 
 // adopt switches the site, keeping the address when it already belongs to the
