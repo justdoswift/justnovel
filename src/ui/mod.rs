@@ -4,7 +4,7 @@ mod sheets;
 
 use rune::{
     Align, Color, Cursor, Cx, El, GrowthSpec, Key, LineCap, PopupItem, PopupMenu, ScrollSpec,
-    Shape, TextStyle, Tx, col, el, row, text, text_input,
+    Shape, TextStyle, Tx, col, el, hairline, row, text, text_input,
 };
 
 use crate::app::{AppState, eta_label, pace_label, rail_title};
@@ -32,6 +32,7 @@ const ICON_ERROR: &str = "M8 2.4a5.6 5.6 0 1 1 0 11.2a5.6 5.6 0 1 1 0-11.2 M8 5.
 const ICON_INFO: &str = "M8 2.4a5.6 5.6 0 1 1 0 11.2a5.6 5.6 0 1 1 0-11.2 M8 7.4v3.2 M8 5h.01";
 const ICON_CHEVRON: &str = "M6 3.5 10.5 8 6 12.5";
 const ICON_CHEVRON_DOWN: &str = "M3.5 6 8 10.5 12.5 6";
+const ICON_SEARCH: &str = "M7 2.6a4.4 4.4 0 1 1 0 8.8a4.4 4.4 0 1 1 0-8.8 M10.4 10.4 13.8 13.8";
 const ICON_HISTORY: &str = "M8 2.4a5.6 5.6 0 1 1 0 11.2a5.6 5.6 0 1 1 0-11.2 M8 4.8V8l2.2 1.4";
 const ICON_GLOBE: &str = "M8 2.4a5.6 5.6 0 1 1 0 11.2a5.6 5.6 0 1 1 0-11.2 M2.6 8h10.8 M8 2.4c1.7 1.6 2.6 3.5 2.6 5.6S9.7 12 8 13.6C6.3 12 5.4 10.1 5.4 8S6.3 4 8 2.4z";
 const ICON_FOLDER: &str = "M2.6 4.3h3.6l1.4 1.8h5.8v6a1 1 0 0 1-1 1H3.6a1 1 0 0 1-1-1z";
@@ -132,7 +133,8 @@ fn icon_button(
         row().h(28.0).items_center().radius(6.0).hover(t.fill),
         label,
         action,
-    );
+    )
+    .help(label);
     button = if compact {
         button.w(28.0).justify_center()
     } else {
@@ -600,7 +602,8 @@ fn search_field(s: &AppState, narrow: bool, t: &Theme) -> El {
     let mut field = text_input(edit, ts(13.0, 400.0))
         .key("search-input")
         .single_line()
-        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
         .label("搜索书名或地址")
         .color(t.text_main)
         .placeholder("搜索书名或地址", t.text_soft)
@@ -618,11 +621,14 @@ fn search_field(s: &AppState, narrow: bool, t: &Theme) -> El {
     el().w(width)
         .h(30.0)
         .shrink()
-        .px(10.0)
+        .pl(9.0)
+        .pr(8.0)
+        .gap(6.0)
         .items_center()
         .radius(9.0)
         .fill(t.fill)
         .border(1.0, t.separator)
+        .child(stroke_icon(ICON_SEARCH, 13.0, 1.4, t.text_faint))
         .child(field)
 }
 
@@ -720,7 +726,7 @@ fn list_header(
 }
 
 fn divider(t: &Theme) -> El {
-    el().h(1.0).shrink().fill(t.separator).mx(20.0)
+    hairline(t.separator).mx(20.0)
 }
 
 fn results_stage(s: &AppState, t: &Theme) -> El {
@@ -760,13 +766,22 @@ fn results_stage(s: &AppState, t: &Theme) -> El {
                 );
             }
             item = item
+                .child(type_cover(
+                    &hit.title,
+                    26.0,
+                    34.0,
+                    14.0,
+                    t.separator,
+                    "",
+                    &t,
+                ))
                 .child(lines)
                 .child(stroke_icon(ICON_CHEVRON, 11.0, 1.5, t.text_faint));
             col()
                 .w_full()
                 .h(45.0)
                 .child(item)
-                .child(el().h(1.0).shrink().fill(t.separator).mx(20.0))
+                .child(hairline(t.separator).mx(20.0))
         },
     );
     col()
@@ -787,6 +802,7 @@ fn results_stage(s: &AppState, t: &Theme) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_edge_fade(16.0)
                 .child(rows),
         )
 }
@@ -921,7 +937,7 @@ fn catalog_preview(s: &AppState, t: &Theme) -> El {
                             .truncate(),
                     ),
                 )
-                .child(el().h(1.0).shrink().fill(t.separator).mx(20.0))
+                .child(hairline(t.separator).mx(20.0))
         },
     );
     col()
@@ -942,6 +958,7 @@ fn catalog_preview(s: &AppState, t: &Theme) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_edge_fade(16.0)
                 .child(rows),
         )
 }
@@ -954,7 +971,7 @@ fn log_list(s: &AppState) -> El {
         |_: &AppState, i| format!("log-{i}").into(),
         |s: &AppState, i| {
             let t = theme();
-            log_row(&s.session.log[i], &t)
+            log_row(&s.session.log, i, &t)
         },
     );
     col()
@@ -962,10 +979,12 @@ fn log_list(s: &AppState) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
+        .scroll_edge_fade(14.0)
         .child(rows)
 }
 
-fn log_row(line: &LogLine, t: &Theme) -> El {
+fn log_row(log: &[LogLine], i: usize, t: &Theme) -> El {
+    let line = &log[i];
     let (icon, mark_color): (Option<&'static str>, Color) = match line.kind {
         LogKind::Chapter => (Some(ICON_CHECK), t.text_faint),
         LogKind::Done => (Some(ICON_CHECK), t.success_text),
@@ -993,6 +1012,10 @@ fn log_row(line: &LogLine, t: &Theme) -> El {
             }
         }
     }
+    let at = line.at.format("%H:%M:%S").to_string();
+    // A run of lines that share a second shows the time once, at its start;
+    // repeating it down the column buries the chapter names.
+    let repeated = i > 0 && log[i - 1].at.timestamp() == line.at.timestamp();
     let mut content = row()
         .w_full()
         .h(27.0)
@@ -1000,7 +1023,7 @@ fn log_row(line: &LogLine, t: &Theme) -> El {
         .gap(8.0)
         .items_center()
         .child(
-            text(line.at.format("%H:%M:%S").to_string())
+            text(if repeated { String::new() } else { at })
                 .font(tnum(11.0, 400.0))
                 .color(t.text_soft)
                 .w(52.0),
@@ -1040,7 +1063,7 @@ fn log_row(line: &LogLine, t: &Theme) -> El {
         .w_full()
         .h(28.0)
         .child(content)
-        .child(el().h(1.0).shrink().fill(t.separator).mx(20.0))
+        .child(hairline(t.separator).mx(20.0))
 }
 
 fn show_rail(s: &AppState) -> bool {
@@ -1193,7 +1216,8 @@ fn more_button(t: &Theme) -> El {
                 _ => {}
             });
         })
-        .child(more_dots(t.text_soft));
+        .child(more_dots(t.text_soft))
+        .help("更多");
     button
 }
 

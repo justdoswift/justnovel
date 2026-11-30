@@ -3,8 +3,8 @@
 //! the window's own content with no dimming, rounded only at the bottom.
 
 use rune::{
-    Align, Color, El, PopupMenu, SurfaceFit, TextStyle, Tx, auto_grow, col, el, row, text,
-    text_input,
+    Align, Color, El, PopupMenu, SurfaceFit, TextStyle, Transition, Tx, auto_grow, col, el,
+    hairline, row, text, text_input,
 };
 
 use super::{
@@ -23,7 +23,6 @@ pub fn layer(_s: &AppState, t: &Theme) -> El {
         .pt(64.0)
         .pl(244.0)
         .pr(16.0)
-        .items_center()
         .child(active_sheet(_s, t))
 }
 
@@ -47,15 +46,32 @@ fn active_sheet(s: &AppState, t: &Theme) -> El {
     }
 }
 
-fn sheet_box(width: f32, t: &Theme, content: El) -> El {
-    content
+/// The sheet surface: flush under the toolbar and as wide as the stage, so it
+/// covers the card behind it whole instead of cutting a notch out of the
+/// card's rounded top corners. Square at the top where it meets the toolbar,
+/// rounded at the bottom, with a shadow that separates it from the card.
+/// `width` is the readable column the content sits in; `None` fills the sheet,
+/// as alerts do, whose buttons sit at its bottom-right.
+///
+/// The corners come from the fill alone: `clip_corners` would clip the
+/// element's own shadow to its box, and the content keeps 24 pt clear of the
+/// corners anyway.
+fn sheet_box(width: Option<f32>, t: &Theme, content: El) -> El {
+    let mut column = col().w_full();
+    if let Some(width) = width {
+        column = column.max_w(width);
+    }
+    col()
         .key("sheet")
-        .w(width)
-        .padding(24.0)
+        .w_full()
+        .px(24.0)
+        .py(24.0)
+        .items_center()
         .fill(t.content_bg)
         .corners([0.0, 0.0, 16.0, 16.0])
-        .clip_corners([0.0, 0.0, 16.0, 16.0])
-        .shadow(18.0, 44.0, t.sheet_shadow)
+        .shadow(22.0, 48.0, t.sheet_shadow)
+        .transition(Transition::offset(0.0, -8.0).combined(Transition::opacity()))
+        .child(column.child(content))
 }
 
 fn sheet_title(title: &str, subtitle: &str, t: &Theme) -> El {
@@ -70,7 +86,7 @@ fn sheet_title(title: &str, subtitle: &str, t: &Theme) -> El {
 }
 
 fn sheet_divider(t: &Theme) -> El {
-    el().w_full().h(1.0).shrink().fill(t.separator)
+    hairline(t.separator).w_full()
 }
 
 fn field_label(label: &str, t: &Theme) -> El {
@@ -292,7 +308,7 @@ fn export_sheet(s: &AppState, t: &Theme) -> El {
             ),
     );
 
-    sheet_box(520.0, t, content)
+    sheet_box(Some(600.0), t, content)
 }
 
 fn font_select(s: &AppState, t: &Theme) -> El {
@@ -464,6 +480,7 @@ fn history_sheet(s: &AppState, t: &Theme) -> El {
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_edge_fade(20.0)
                 .child(rows),
         );
     }
@@ -593,7 +610,7 @@ fn history_sheet(s: &AppState, t: &Theme) -> El {
             ),
     );
 
-    sheet_box(640.0, t, content)
+    sheet_box(Some(780.0), t, content)
 }
 
 fn detail_row(title: &str, value: &str, t: &Theme) -> El {
@@ -668,7 +685,7 @@ fn chapters_sheet(s: &AppState, t: &Theme) -> El {
                     .w_full()
                     .h(33.0)
                     .child(item)
-                    .child(el().h(1.0).shrink().fill(t.separator))
+                    .child(hairline(t.separator))
             },
         );
 
@@ -680,6 +697,7 @@ fn chapters_sheet(s: &AppState, t: &Theme) -> El {
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_edge_fade(18.0)
             .child(rows),
     );
     content = content.child(sheet_divider(t)).child(
@@ -713,7 +731,7 @@ fn chapters_sheet(s: &AppState, t: &Theme) -> El {
             }),
     );
 
-    sheet_box(460.0, t, content)
+    sheet_box(Some(620.0), t, content)
 }
 
 // ---------------------------------------------------------------------------
@@ -750,7 +768,7 @@ fn stop_alert(t: &Theme) -> El {
                     },
                 )),
         );
-    sheet_box(380.0, t, content)
+    sheet_box(None, t, content)
 }
 
 fn delete_alert(t: &Theme) -> El {
@@ -777,7 +795,7 @@ fn delete_alert(t: &Theme) -> El {
                     s.delete_history();
                 })),
         );
-    sheet_box(420.0, t, content)
+    sheet_box(None, t, content)
 }
 
 fn latest_sheet(t: &Theme) -> El {
@@ -797,7 +815,7 @@ fn latest_sheet(t: &Theme) -> El {
                 .key("latest-ok"),
             ),
         );
-    sheet_box(360.0, t, content)
+    sheet_box(None, t, content)
 }
 
 fn update_sheet(version: &str, url: &str, t: &Theme) -> El {
@@ -847,5 +865,5 @@ fn update_sheet(version: &str, url: &str, t: &Theme) -> El {
                 ))
                 .child(open),
         );
-    sheet_box(420.0, t, content)
+    sheet_box(None, t, content)
 }
