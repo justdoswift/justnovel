@@ -1,0 +1,64 @@
+[package]
+name = "justnovel"
+version = "0.4.0"
+edition = "2024"
+license = "MIT"
+description = "Read public web novels and write them as EPUB files"
+# The app is one binary; Rune draws its window.
+build = false
+
+[dependencies]
+# Native, GPU-rendered UI. Pinned to a dev revision: Rune is pre-release and `dev` is
+# never rewritten. Every patched crate below must use the same URL and revision.
+rune = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce", features = ["native-file-dialog"] }
+
+# HTTP
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "cookies", "gzip", "brotli", "deflate", "native-tls", "http2", "json"] }
+
+# Parsing and text
+regex = "1"
+encoding_rs = "0.8"
+httpdate = "1"
+zhconv = "0.4"
+url = "2"
+
+# Files
+zip = { version = "9", default-features = false, features = ["deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+# The site's own browser, embedded as a native child view. Rune has no web view of
+# its own; the platform's (WKWebView) is placed over Rune's content and follows the
+# slot the layout gives it.
+wry = "0.58"
+raw-window-handle = "0.6"
+
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "042119c5d4e7edf603c961f0d53ad0f03327b1ce" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 16
+incremental = true

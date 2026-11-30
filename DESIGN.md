@@ -11,6 +11,7 @@ macOS 系统设置式的书库窗口：玻璃侧栏与浮动工具栏、清晰�
 - J 印章（朱砂底、白字）与 justnovel 字标（用户确认）
 - 产品名 JustNovel；窗口标题与菜单名不变（用户确认）
 - 朱砂只属于印章；青花蓝 #007AFF 是唯一的动作色（Agent 推断）
+- 应用图标：一整本书——朱砂封面、左侧书脊、右侧纸色书口、顶部书签，衬线 J 压在封面上；不做「大圆角里再套一个圆角图标」（用户要求更换后 Agent 设计：2026-11-30；待用户确认）
 
 ## 页面结构
 
@@ -18,15 +19,15 @@ macOS 系统设置式的书库窗口：玻璃侧栏与浮动工具栏、清晰�
 - 工具栏 52pt，浮在内容区上方：左侧封面 + 书名 + 副标题；右侧搜索框、历史、浏览器、阶段主按钮。书名优先占满剩余宽度；窄于 1100pt 时搜索框收到 180pt，历史与浏览器只留图标。（Agent 推断）
 - 内容区：运行时一条进度带，列表标题，目录或下载记录，底部状态栏。空态邀请在阅读区垂直居中、搜索框默认聚焦；失败态保留进度带，进度条转红并标出停留的章节。（Agent 推断）
 - 弹窗与确认框一律是贴在工具栏下沿的 sheet：不压暗窗口，上角平直，只留底角圆角和向下的阴影；sheet 用不透明实底，表单和列表不被背后的文字透出干扰。（用户确认：2026-11-24 结构；Agent 推断：2026-11-29 材质）
-- 应用固定浅色外观（mygo.Theme.SetSource(light)），让侧栏材质、交通灯与白色内容区一致，不跟随桌面深色模式。（Agent 推断）
+- 应用固定浅色外观（`App::color_scheme(ColorScheme::Light)`），让侧栏材质、交通灯与白色内容区一致，不跟随桌面深色模式。（Agent 推断）
 - 书页打开后，工具栏搜索框保持空占位，不回显书籍地址；输入新内容回车才发起搜索。（Agent 推断）
 
 ## 语义角色
 
-变量在 view.go 顶部的 var 块与 theme；这里只写用途，不抄取值。
+变量在 `src/theme.rs`；这里只写用途，不抄取值。
 
 - `canvas`：窗口画布；`contentBg`：目录、日志、表单和 sheet 等需要清晰阅读的表面（Agent 推断）
-- `glassChrome`：侧栏与状态栏的 Liquid Glass 材质；tint 向 `canvas` 靠拢，让家具比白色阅读区深一档。`glassBar` 给浮在画布上的工具栏，tint 比画布亮、比白色阅读区暗，否则它没有边框和阴影，会和画布融成一片（Agent 推断）
+- `chromeTint` + `SystemMaterial::Sidebar`：侧栏与状态栏的材质，tint 向 `canvas` 靠拢，让家具比白色阅读区深一档。`barFill` + `SystemMaterial::Glass`：浮在画布上的工具栏，tint 比画布亮、比白色阅读区暗，并带一条极细的分隔线和向下投影，否则它和画布融成一片（Agent 推断）
 - `fill` / `fillStrong`：搜索框、封面占位、悬停行与未激活的侧栏选中行（Agent 推断）
 - `textMain`：正文与书名；`textSoft`：白色阅读区上 11–13pt 的辅助信息；`textFaint`：只给图标与装饰；`textSidebar`：侧栏、工具栏与状态栏材质上的小字与占位文字；禁用态才用浅灰（Agent 推断）
 - `accent`：主按钮、侧栏选中行、进度条、焦点；`accentInk` 是它上面的文字（Agent 推断）
@@ -35,12 +36,12 @@ macOS 系统设置式的书库窗口：玻璃侧栏与浮动工具栏、清晰�
 - 封面：有图用图；没有时用书名首字的字块，工具栏 / 历史 / 导出 / 最近下载行同一做法；字块圆角随尺寸收敛，16pt 行内封面不能被 7 的圆角做成胶囊（Agent 推断）
 - 字体：标题、书名、控件、正文、数字一律系统无衬线；展示 15–17 semibold，正文 13，辅助 11，最小 11；可比较数字一律 tnum（Agent 推断）
 - 形状：普通控件圆角 6–9，工具栏与内容区 14，主按钮为等高胶囊，sheet 底角 16；细分隔线 1px，玻璃不再叠加白色描边或卡片阴影（Agent 推断）
-- 动效：沿用 mygo 与 glass 默认；主按钮按压使用主题的 AccentPressed，不改变布局（Agent 推断）
+- 动效：沿用 Rune 的 motion 默认；主按钮按压使用 `accent_pressed`，不改变布局（Agent 推断）
 
 ## 可用组件
 
-- 组件基础：mygo/ui 原生组件与 mygo/plugins/glass；窗口使用 VibrancyGlass，只有侧栏、工具栏与状态栏使用 glass.Glass，sheet 和主按钮为实底，不为玻璃另写透明卡片样式（Agent 推断）
-- 图标：view.go 的手绘 SVG 组，统一 1.3–1.5 描边、圆头端点、16 网格；空态使用 48 网格的 `iconBookBig`；禁止用字符字形充当图标（Agent 推断）
+- 组件基础：Rune 的 `el`/`text`/`text_input` builder 与 `TextStyle`；侧栏、状态栏用 `SystemMaterial::Sidebar`，浮动工具栏用 `SystemMaterial::Glass`；sheet 和主按钮为实底，不为玻璃另写透明卡片样式（Agent 推断）
+- 图标：`src/ui/mod.rs` 的手绘 SVG 路径组，用 `Shape::stroke_svg` 画在 16 网格上，统一 1.3–1.5 描边、圆头端点；空态使用 48 网格的 `ICON_BOOK_BIG`；禁止用字符字形充当图标（Agent 推断）
 - 列表行高：日志 28、目录 32、搜索结果 44；表头与行内分隔线一律左右缩进 20，进度带下的分区线除外。日志行用 27pt 内容加 1pt 分隔线保持 28pt 节奏（Agent 推断）
 - 时长一律用中文单位：`6 秒`、`6 分`、`1 小时 5 分`，不混用 `6s` / `6m`（Agent 推断）
 - 状态栏：左侧状态，最多一个次要动作，其余进“更多”菜单；完成态直接给出「在访达中显示」，菜单里也保留；填充蓝主按钮只留在工具栏。sheet 打开时隐藏工具栏阶段主按钮与状态栏动作，只留 sheet 自己的主动作（Agent 推断）
@@ -53,8 +54,9 @@ macOS 系统设置式的书库窗口：玻璃侧栏与浮动工具栏、清晰�
 
 ## 样板页面
 
-- `view.go`：全部状态（空态 / 搜索结果 / 目录 / 下载中 / 暂停 / 完成 / 失败 / 导出 sheet / 历史 sheet / 已下载章节 sheet）按本规范完成，取值以它为准（用户确认方向，实现 Agent 推断）
-- `.oil-ui/shots/` 是这些状态的渲染结果，含主按钮悬停/按下（16/17）与状态栏菜单（13，菜单在窗口内绘制）；`SHOOT=1 go test -run 'TestShootStates|TestShootMoreMenu|TestShootButtonStates|TestShootResponsiveStates'` 可重新生成（Agent 推断）
+- `src/ui/mod.rs` 与 `src/ui/sheets.rs`：全部状态（空态 / 搜索结果 / 目录 / 下载中 / 暂停 / 完成 / 失败 / 导出 sheet / 历史 sheet / 已下载章节 sheet）按本规范完成，取值以它为准（用户确认方向，实现 Agent 推断）
+- 无头截图：`cargo run -- --snap /tmp/justnovel.png --scene <场景>` 可重新生成任一状态；场景定义在 `src/app.rs` 的 `SCENES`（Agent 推断）
+- 浏览器面板是原生 WKWebView，不是 Rune 绘制的元素：它按布局给的矩形叠在窗口内容之上；sheet 打开时隐藏，避免盖住表单（Agent 推断）
 
 ## 用户取舍
 
@@ -83,3 +85,4 @@ macOS 系统设置式的书库窗口：玻璃侧栏与浮动工具栏、清晰�
 ## 待迁移
 
 - `docs/index.html`（官网）：仍是旧深色视觉，与本规范不一致
+- 旧 Go/MyGo 实现已由 Rust + Rune 版本取代（git 历史保留）
