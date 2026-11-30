@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JustNovel — 网页小说，装订成书</title>
-<meta name="description" content="JustNovel 是一个 macOS 应用：选站点，搜书名，下载章节，导出带目录和封面的 EPUB。开源，Go + MyGo 原生界面。">
+<meta name="description" content="JustNovel 是一个 macOS 应用：选站点，搜书名，下载章节，导出带目录和封面的 EPUB。开源，Rust + Rune 原生界面。">
 <meta name="theme-color" content="#0a0d12">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0d12'/%3E%3Cpath d='M10 8h9a3 3 0 0 1 3 3v13H13a3 3 0 0 0-3 3z' fill='none' stroke='%234582f9' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
@@ -408,7 +408,7 @@
 <main id="main">
   <section class="hero" id="top">
     <div class="wrap">
-      <p class="kicker">开源 · macOS · Go + MyGo</p>
+      <p class="kicker">开源 · macOS · Rust + Rune</p>
       <div class="hero-grid">
       <h1>
         网页小说
@@ -502,7 +502,7 @@
         </div>
         <div class="cap">
           <dt>原生</dt>
-          <dd>Go + MyGo 原生界面，单窗口；没有 Electron，没有内置服务器。菜单里可以检查更新。</dd>
+          <dd>Rust + Rune 绘制的 GPU 原生界面，单窗口；没有 Electron，没有内置服务器。菜单里可以检查更新。</dd>
         </div>
       </dl>
     </div>
@@ -514,14 +514,14 @@
         <div class="section-no">03 / 构建</div>
         <div>
           <h2>从源码构建。</h2>
-          <p class="section-sub">项目只依赖 Go 与 MyGo，没有 Node 构建链。克隆后直接用 <code>go tool mygo</code> 开发或打包。</p>
+          <p class="section-sub">项目只依赖 Rust 与 Rune，没有 Node 构建链。克隆后用 <code>cargo</code> 开发，用脚本打成 .app。</p>
         </div>
       </div>
       <div class="build">
         <div>
-          <p>MyGo 会生成 .app 和 dmg，前端资源嵌在可执行文件里。打包时用本机的密钥签名，装好的 app 可以自己检查更新。</p>
+          <p><code>scripts/bundle.sh</code> 会编译、写好 Info.plist 和图标，输出 build/JustNovel.app；发布版用 Developer ID 签名。</p>
           <ul class="reqs">
-            <li>go 1.27+</li>
+            <li>rust 1.99+</li>
             <li>macOS 13+</li>
             <li>MIT License</li>
           </ul>
@@ -535,12 +535,12 @@
 git clone https://github.com/justdoswift/justnovel.git
 cd justnovel
 
-<span class="c"># 开发：改 Go 代码后自动重启</span>
-go tool mygo dev
+<span class="c"># 开发：改 Rust 代码后重新启动</span>
+cargo run
 
-<span class="c"># 打包到 build/darwin-arm64/</span>
-go tool mygo build
-open build/darwin-arm64/JustNovel.app</pre>
+<span class="c"># 打包到 build/JustNovel.app</span>
+scripts/bundle.sh
+open build/JustNovel.app</pre>
         </div>
       </div>
     </div>
@@ -552,7 +552,7 @@ open build/darwin-arm64/JustNovel.app</pre>
         <div class="section-no">04 / 开源</div>
         <div>
           <h2>代码在 GitHub 上。</h2>
-          <p class="section-sub">解析器、抓取策略、EPUB 生成和界面都在一个 Go 模块里；欢迎提 issue 或 PR。</p>
+          <p class="section-sub">解析器、抓取策略、EPUB 生成和界面都在一个 Rust crate 里；欢迎提 issue 或 PR。</p>
         </div>
       </div>
       <div class="open">
@@ -565,7 +565,7 @@ open build/darwin-arm64/JustNovel.app</pre>
 
 <footer>
   <div class="wrap foot">
-    <span>justnovel 0.1.1</span>
+    <span>justnovel 0.4.0</span>
     <span>MIT © 2026 Peng Ge</span>
     <span class="right">
       <a href="https://github.com/justdoswift/justnovel" rel="noopener">GitHub</a>
