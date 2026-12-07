@@ -94,6 +94,8 @@ pub struct Crawler {
     /// refused request for every chapter.
     browser_streak: usize,
     cancel: Arc<AtomicBool>,
+    /// The last request waited out an HTTP 429: the run is reading too fast.
+    throttled: bool,
 }
 
 impl Crawler {
@@ -138,7 +140,13 @@ impl Crawler {
             browser,
             browser_streak: 0,
             cancel,
+            throttled: false,
         }
+    }
+
+    /// Whether the last chapter request waited out an HTTP 429.
+    pub fn took_rate_limit(&self) -> bool {
+        self.throttled
     }
 
     fn cancelled(&self) -> bool {
@@ -263,6 +271,7 @@ impl Crawler {
         chapter: &ChapterRef,
         on_transport: &mut dyn FnMut(Transport),
     ) -> Result<(Chapter, Transport), CrawlError> {
+        self.throttled = false;
         if self.browser.is_some() && self.browser_streak >= 2 {
             on_transport(Transport::Browser);
             if let Some(content) = self.fetch_chapter_through_browser(chapter) {
@@ -344,17 +353,6 @@ impl Crawler {
         Some(content)
     }
 
-    /// Wait the source's random delay, so the site is read at a human pace.
-    pub fn wait_between_chapters(&self) -> Result<(), CrawlError> {
-        if self.source.chapter_delay_max.is_zero() {
-            return Ok(());
-        }
-        let low = self.source.chapter_delay_min.as_millis() as u64;
-        let high = self.source.chapter_delay_max.as_millis() as u64;
-        let delay = low + jitter(high.saturating_sub(low));
-        self.sleep_cancel(Duration::from_millis(delay))
-    }
-
     fn sleep_cancel(&self, duration: Duration) -> Result<(), CrawlError> {
         let started = Instant::now();
         while started.elapsed() < duration {
@@ -392,6 +390,7 @@ impl Crawler {
                 }
                 Ok((_, status, retry_after)) if status != 0 => {
                     if self.source.rate_limited(status) && !is_catalog {
+                        self.throttled = true;
                         rate_limit_waits += 1;
                         if !self.source.retry_rate_limit_forever
                             && rate_limit_waits > self.source.max_rate_limit_wait

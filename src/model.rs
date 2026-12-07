@@ -507,6 +507,12 @@ pub fn short_duration(d: Duration) -> String {
     }
 }
 
+/// How long one chapter took, as the log shows it: milliseconds, because at
+/// the speeds the run keeps now whole seconds round every chapter to `0 秒`.
+pub fn fetch_millis(d: Duration) -> String {
+    format!("{} ms", d.as_millis())
+}
+
 /// The host a page belongs to, or the raw string when it is not a URL.
 pub fn file_name_of(page: &str) -> String {
     let Ok(u) = url::Url::parse(page) else {

@@ -13,6 +13,7 @@ mod epub;
 mod history;
 mod model;
 mod panel;
+mod pace;
 mod parse;
 mod search;
 mod session;
@@ -53,6 +54,17 @@ fn main() {
         |state: &mut app::AppState, _tx| {
             state.check_updates();
         },
+    ))
+    .menu_item(MenuItem::submenu(
+        "下载速度",
+        [
+            MenuItem::new("标准", |state: &mut app::AppState, _tx| {
+                state.set_speed(crate::pace::Speed::Standard)
+            }),
+            MenuItem::new("较快（试探站点限速）", |state: &mut app::AppState, _tx| {
+                state.set_speed(crate::pace::Speed::Fast)
+            }),
+        ],
     ));
 
     let handle = app.handle();

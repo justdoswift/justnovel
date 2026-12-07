@@ -2,7 +2,7 @@
 //! event pump that brings worker results back to the UI thread.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -201,6 +201,9 @@ pub struct AppState {
 
     pending_export: Option<PendingExport>,
 
+    /// How fast a run reads a site (see `crate::pace`).
+    pub speed: crate::pace::Speed,
+
     pub input_edit: TextEdit,
     pub draft_edit: TextEdit,
     pub author_edit: TextEdit,
@@ -230,6 +233,10 @@ pub fn history_dir() -> PathBuf {
 
 pub fn init() -> AppState {
     let history = History::new(history_dir());
+    let speed = rune::prefs::Prefs::open("dev.justnovel.app")
+        .get::<String>("download_speed")
+        .map(|stored| crate::pace::Speed::from_stored(&stored))
+        .unwrap_or_default();
     let (events_tx, events_rx) = mpsc::channel();
     AppState {
         session: Session::new(*Source::for_kind(crate::model::SourceKind::Shuba69)),
@@ -255,6 +262,7 @@ pub fn init() -> AppState {
         pending_search_read: false,
         search_retry_at: None,
         pending_export: None,
+        speed,
         input_edit: TextEdit::new(""),
         draft_edit: TextEdit::new(""),
         author_edit: TextEdit::new(""),
@@ -517,6 +525,21 @@ impl AppState {
         self.input_edit.focus = self.input_edit.text.len();
         self.input_edit.anchor = self.input_edit.focus;
         self.open_source();
+    }
+
+    /// Pick how fast a run reads a site. The next run uses it.
+    pub fn set_speed(&mut self, speed: crate::pace::Speed) {
+        if self.speed == speed {
+            return;
+        }
+        self.speed = speed;
+        let mut prefs = rune::prefs::Prefs::open("dev.justnovel.app");
+        let _ = prefs.set("download_speed", &speed.stored());
+        self.session.log(
+            crate::model::LogKind::Info,
+            "下载速度",
+            &format!("改为「{}」，下一次下载生效。", speed.label()),
+        );
     }
 
     /// Open an address as if it had been typed and entered. The address
@@ -786,6 +809,18 @@ impl AppState {
             );
         }
         let _ = record_id;
+        let (_, _, gap) = self
+            .speed
+            .spacing(source.chapter_delay_min, source.chapter_delay_max);
+        self.session.log(
+            crate::model::LogKind::Info,
+            "下载速度",
+            &format!(
+                "{}，每 {:.1} 秒一章；遇到限流会自动放慢。",
+                self.speed.label(),
+                gap.as_secs_f32()
+            ),
+        );
 
         let agent = self.panel.user_agent.clone();
         let cookies: Vec<BrowserCookie> = if self.web_ready {
@@ -796,10 +831,12 @@ impl AppState {
         let tx = self.events_tx.clone();
         let handle = self.handle.clone();
         let browser = Some(client.browser_loader(LOAD_HTML_TIMEOUT));
+        let speed = self.speed;
 
         std::thread::spawn(move || {
             run_download(
                 source, catalog, start, existing, agent, cookies, browser, cancel, tx, handle,
+                speed,
             );
         });
     }
@@ -1892,6 +1929,16 @@ impl AppState {
 /// The download loop. It owns no UI state: it reports through the event
 /// channel, and every decision it makes is about the job it was handed.
 #[allow(clippy::too_many_arguments)]
+/// Chapters a run reads at once. Requests still start one at a time, a
+/// `Pacer` gap apart, so the site is read at the same rhythm either way.
+const DOWNLOAD_WORKERS: usize = 2;
+
+/// One finished chapter fetch, as a worker hands it to the run.
+struct Fetched {
+    result: Result<(crate::model::Chapter, Transport), (String, bool)>,
+    took: std::time::Duration,
+}
+
 fn run_download(
     source: Source,
     catalog: BookCatalog,
@@ -1903,118 +1950,193 @@ fn run_download(
     cancel: Arc<AtomicBool>,
     tx: mpsc::Sender<Event>,
     handle: Option<AppHandle<AppState>>,
+    speed: crate::pace::Speed,
 ) {
     let total = catalog.chapters.len();
-    let mut done = existing;
-    let mut transport = Transport::Session;
-    let mut last_checkpoint = Instant::now();
-    let mut since_checkpoint = 0usize;
-    let mut crawler = Crawler::new(
-        source,
-        &agent,
-        &catalog.source_url,
-        &cookies,
-        browser,
-        cancel.clone(),
-    );
+    let catalog = Arc::new(catalog);
+    let (floor, ceiling, gap) = speed.spacing(source.chapter_delay_min, source.chapter_delay_max);
+    let pacer = Arc::new(crate::pace::Pacer::new(floor, ceiling, gap));
+    let next_index = Arc::new(AtomicUsize::new(start));
+    // One panel at a time: a browser fallback drives the single web view.
+    let browser_gate = Arc::new(Mutex::new(()));
+    let (results_tx, results_rx) = mpsc::channel::<(usize, Fetched)>();
 
-    for i in start..total {
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        let chapter = &catalog.chapters[i];
-        let chapter_start = Instant::now();
-        let _ = tx.send(Event::DownloadProgress {
-            current_title: chapter.title.clone(),
-            current_index: chapter.order,
-            transport,
-        });
-        if let Some(handle) = &handle {
-            handle.wake();
-        }
-
-        let mut fallback_sent = false;
-        let mut on_transport = |t: Transport| {
-            transport = t;
-            if t == Transport::Browser && !fallback_sent {
-                fallback_sent = true;
-                let _ = tx.send(Event::DownloadFallback {
-                    order: chapter.order,
-                    title: chapter.title.clone(),
-                });
-                if let Some(handle) = &handle {
-                    handle.wake();
-                }
-            }
-        };
-
-        let result = crawler.fetch_chapter(chapter, &mut on_transport);
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        match result {
-            Ok((content, used)) => {
-                transport = used;
-                done += 1;
-                since_checkpoint += 1;
-                let _ = tx.send(Event::DownloadChapter {
-                    index: i,
-                    chapter: content,
-                    transport,
-                    took: chapter_start.elapsed(),
-                });
-                if let Some(handle) = &handle {
-                    handle.wake();
-                }
-            }
-            Err(err) => {
-                let needs_manual = err.needs_manual_verification();
-                let _ = tx.send(Event::DownloadFailed {
-                    next: i,
-                    message: err.message().to_string(),
-                    needs_manual,
-                });
-                if let Some(handle) = &handle {
-                    handle.wake();
-                }
-                return;
-            }
-        }
-
-        if since_checkpoint >= CHECKPOINT_EVERY
-            || last_checkpoint.elapsed() >= CHECKPOINT_INTERVAL
-            || done == total
-        {
-            let _ = tx.send(Event::DownloadCheckpoint);
-            if let Some(handle) = &handle {
-                handle.wake();
-            }
-            last_checkpoint = Instant::now();
-            since_checkpoint = 0;
-        }
-
-        if i + 1 < total {
-            if let Err(err) = crawler.wait_between_chapters() {
+    for _ in 0..DOWNLOAD_WORKERS {
+        let source = source;
+        let catalog = Arc::clone(&catalog);
+        let pacer = Arc::clone(&pacer);
+        let next_index = Arc::clone(&next_index);
+        let cancel = Arc::clone(&cancel);
+        let tx = tx.clone();
+        let handle = handle.clone();
+        let agent = agent.clone();
+        let cookies = cookies.clone();
+        let gate = Arc::clone(&browser_gate);
+        let results = results_tx.clone();
+        let browser = browser.clone();
+        std::thread::spawn(move || {
+            let browser = browser.map(|loader| {
+                let gate = Arc::clone(&gate);
+                let gated = move |url: &str| {
+                    let _one_at_a_time = gate.lock().unwrap_or_else(|err| err.into_inner());
+                    loader(url)
+                };
+                Arc::new(gated) as crate::crawler::BrowserLoader
+            });
+            let mut crawler = Crawler::new(
+                source,
+                &agent,
+                &catalog.source_url,
+                &cookies,
+                browser,
+                Arc::clone(&cancel),
+            );
+            loop {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                let _ = tx.send(Event::DownloadFailed {
-                    next: i + 1,
-                    message: err.message().to_string(),
-                    needs_manual: err.needs_manual_verification(),
+                let index = next_index.fetch_add(1, Ordering::Relaxed);
+                if index >= total {
+                    return;
+                }
+                if !pacer.acquire(&|| cancel.load(Ordering::Relaxed)) {
+                    return;
+                }
+                let chapter = &catalog.chapters[index];
+                let _ = tx.send(Event::DownloadProgress {
+                    current_title: chapter.title.clone(),
+                    current_index: chapter.order,
+                    transport: Transport::Session,
                 });
                 if let Some(handle) = &handle {
                     handle.wake();
                 }
-                return;
+                let mut transport = Transport::Session;
+                let mut fallback_sent = false;
+                let mut on_transport = |t: Transport| {
+                    transport = t;
+                    if t == Transport::Browser && !fallback_sent {
+                        fallback_sent = true;
+                        let _ = tx.send(Event::DownloadFallback {
+                            order: chapter.order,
+                            title: chapter.title.clone(),
+                        });
+                        if let Some(handle) = &handle {
+                            handle.wake();
+                        }
+                    }
+                };
+                let started = Instant::now();
+                let result = crawler.fetch_chapter(chapter, &mut on_transport);
+                if crawler.took_rate_limit() {
+                    pacer.throttled();
+                } else {
+                    pacer.settled();
+                }
+                let took = started.elapsed();
+                let fetched = Fetched {
+                    result: match result {
+                        Ok(content) => Ok(content),
+                        Err(err) => Err((
+                            err.message().to_string(),
+                            err.needs_manual_verification(),
+                        )),
+                    },
+                    took,
+                };
+                if results.send((index, fetched)).is_err() {
+                    return;
+                }
             }
-        }
+        });
+    }
+    drop(results_tx);
+
+    let complete = deliver_results(
+        results_rx,
+        start,
+        total,
+        existing,
+        &cancel,
+        &tx,
+        &handle,
+    );
+    if !complete {
+        return;
     }
 
     let _ = tx.send(Event::DownloadFinished);
     if let Some(handle) = &handle {
         handle.wake();
     }
+}
+
+/// Turn the workers' out-of-order results into the session's events: chapters
+/// in catalog order, and a failure only once everything before it landed, so
+/// the session always keeps a prefix of the catalog and a resume starts at
+/// the gap. Returns whether the whole catalog was delivered.
+fn deliver_results(
+    results: mpsc::Receiver<(usize, Fetched)>,
+    start: usize,
+    total: usize,
+    existing: usize,
+    cancel: &Arc<AtomicBool>,
+    tx: &mpsc::Sender<Event>,
+    handle: &Option<AppHandle<AppState>>,
+) -> bool {
+    let mut order = crate::pace::InOrder::new(start);
+    let mut done = existing;
+    let mut since_checkpoint = 0usize;
+    let mut last_checkpoint = Instant::now();
+    while order.want() < total {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        let Ok((index, fetched)) = results.recv_timeout(Duration::from_millis(250)) else {
+            continue;
+        };
+        for (index, fetched) in order.give(index, fetched) {
+            match fetched.result {
+                Ok((chapter, transport)) => {
+                    done += 1;
+                    since_checkpoint += 1;
+                    let _ = tx.send(Event::DownloadChapter {
+                        index,
+                        chapter,
+                        transport,
+                        took: fetched.took,
+                    });
+                    if let Some(handle) = handle {
+                        handle.wake();
+                    }
+                }
+                Err((message, needs_manual)) => {
+                    cancel.store(true, Ordering::Relaxed);
+                    let _ = tx.send(Event::DownloadFailed {
+                        next: index,
+                        message,
+                        needs_manual,
+                    });
+                    if let Some(handle) = handle {
+                        handle.wake();
+                    }
+                    return false;
+                }
+            }
+        }
+        if since_checkpoint >= CHECKPOINT_EVERY
+            || last_checkpoint.elapsed() >= CHECKPOINT_INTERVAL
+            || done == total
+        {
+            let _ = tx.send(Event::DownloadCheckpoint);
+            if let Some(handle) = handle {
+                handle.wake();
+            }
+            last_checkpoint = Instant::now();
+            since_checkpoint = 0;
+        }
+    }
+    true
 }
 
 /// Run one frame's background work, returning whether anything the view
@@ -2467,6 +2589,78 @@ mod tests {
         );
         assert_eq!(state.session.input, "极道天魔");
         assert!(!state.panel_page_actionable());
+    }
+
+    fn fetched(index: usize) -> Fetched {
+        Fetched {
+            result: Ok((
+                crate::model::Chapter {
+                    title: format!("第 {index} 章"),
+                    plain_text: "正文".to_string(),
+                    order: index,
+                },
+                Transport::Session,
+            )),
+            took: std::time::Duration::from_millis(200),
+        }
+    }
+
+    fn failed() -> Fetched {
+        Fetched {
+            result: Err(("HTTP 429".to_string(), false)),
+            took: std::time::Duration::from_millis(100),
+        }
+    }
+
+    #[test]
+    fn a_failure_keeps_the_session_on_a_prefix_of_the_catalog() {
+        let (tx, rx) = mpsc::channel();
+        let (results_tx, results_rx) = mpsc::channel();
+        // The second chapter finishes first; the third fails; a fourth
+        // result that arrives after it must not be delivered.
+        results_tx.send((1, fetched(1))).unwrap();
+        results_tx.send((0, fetched(0))).unwrap();
+        results_tx.send((2, failed())).unwrap();
+        results_tx.send((3, fetched(3))).unwrap();
+        drop(results_tx);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let complete = deliver_results(results_rx, 0, 4, 0, &cancel, &tx, &None);
+        assert!(!complete);
+        assert!(cancel.load(Ordering::Relaxed), "the other worker is told to stop");
+
+        let mut delivered = Vec::new();
+        let mut next = None;
+        for event in rx.try_iter() {
+            match event {
+                Event::DownloadChapter { index, .. } => delivered.push(index),
+                Event::DownloadFailed { next: at, .. } => next = Some(at),
+                _ => {}
+            }
+        }
+        assert_eq!(delivered, vec![0, 1], "in catalog order, and nothing past the gap");
+        assert_eq!(next, Some(2), "resume at the chapter that failed");
+    }
+
+    #[test]
+    fn a_whole_run_delivers_every_chapter_in_order() {
+        let (tx, rx) = mpsc::channel();
+        let (results_tx, results_rx) = mpsc::channel();
+        results_tx.send((2, fetched(2))).unwrap();
+        results_tx.send((0, fetched(0))).unwrap();
+        results_tx.send((1, fetched(1))).unwrap();
+        drop(results_tx);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert!(deliver_results(results_rx, 0, 3, 0, &cancel, &tx, &None));
+        let delivered: Vec<usize> = rx
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::DownloadChapter { index, .. } => Some(index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(delivered, vec![0, 1, 2]);
     }
 
     #[test]

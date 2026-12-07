@@ -8,7 +8,7 @@ use rune::{
 };
 
 use crate::app::{AppState, eta_label, pace_label, rail_title};
-use crate::model::{LogKind, LogLine, Phase, Transport, short_duration};
+use crate::model::{LogKind, LogLine, Phase, Transport, fetch_millis};
 use crate::parse::first_rune;
 use crate::theme::{Theme, theme};
 
@@ -1052,10 +1052,10 @@ fn log_row(log: &[LogLine], i: usize, t: &Theme) -> El {
     }
     if let Some(took) = line.took {
         content = content.child(
-            text(short_duration(took))
+            text(fetch_millis(took))
                 .font(tnum(11.0, 400.0))
                 .color(t.text_soft)
-                .w(44.0)
+                .w(58.0)
                 .align(Align::End),
         );
     }
