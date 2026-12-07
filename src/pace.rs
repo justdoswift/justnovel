@@ -86,7 +86,6 @@ impl Pacer {
     }
 
     /// The gap between request starts now.
-    #[cfg(test)]
     pub fn gap(&self) -> Duration {
         self.lock().gap
     }

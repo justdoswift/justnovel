@@ -396,12 +396,12 @@ impl Crawler {
                             && rate_limit_waits > self.source.max_rate_limit_wait
                         {
                             return Err(download_error(format!(
-                                "请求 {page} 失败。已自动重试，当前仍未恢复：HTTP {status}。"
+                                "请求 {page} 失败。已自动重试，当前仍未恢复：HTTP {status}。稍后点「继续下载」再试。"
                             )));
                         }
                         if Instant::now() > rate_limit_deadline {
                             return Err(download_error(format!(
-                                "站点持续限流（HTTP {status}），已等待 45 秒。请稍后重试，或先在浏览器面板打开章节页。"
+                                "站点持续限流（HTTP {status}），已等待 45 秒。稍后点「继续下载」再试。"
                             )));
                         }
                         let mut delay = retry_after.unwrap_or(self.source.rate_limit_delay);

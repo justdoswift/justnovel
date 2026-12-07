@@ -67,6 +67,10 @@ pub enum Event {
         took: Duration,
     },
     DownloadCheckpoint,
+    /// The run is being read too fast: the gap between requests grew.
+    DownloadSlowed {
+        gap: Duration,
+    },
     DownloadFailed {
         next: usize,
         message: String,
@@ -203,6 +207,9 @@ pub struct AppState {
 
     /// How fast a run reads a site (see `crate::pace`).
     pub speed: crate::pace::Speed,
+    /// The gap a refused run backed off to. The next run starts no faster, so
+    /// continuing after a 429 does not walk straight back into it.
+    slow_gap: Option<Duration>,
 
     pub input_edit: TextEdit,
     pub draft_edit: TextEdit,
@@ -263,6 +270,7 @@ pub fn init() -> AppState {
         search_retry_at: None,
         pending_export: None,
         speed,
+        slow_gap: None,
         input_edit: TextEdit::new(""),
         draft_edit: TextEdit::new(""),
         author_edit: TextEdit::new(""),
@@ -809,9 +817,15 @@ impl AppState {
             );
         }
         let _ = record_id;
-        let (_, _, gap) = self
-            .speed
-            .spacing(source.chapter_delay_min, source.chapter_delay_max);
+        let (floor, ceiling, start_gap) =
+            self.speed
+                .spacing(source.chapter_delay_min, source.chapter_delay_max);
+        // A run that was refused keeps the gap it backed off to: resuming at
+        // the speed that got it blocked would walk straight back into 429.
+        let gap = self
+            .slow_gap
+            .map_or(start_gap, |slow| slow.max(start_gap))
+            .min(ceiling);
         self.session.log(
             crate::model::LogKind::Info,
             "下载速度",
@@ -831,12 +845,12 @@ impl AppState {
         let tx = self.events_tx.clone();
         let handle = self.handle.clone();
         let browser = Some(client.browser_loader(LOAD_HTML_TIMEOUT));
-        let speed = self.speed;
+        let pace = (floor, ceiling, gap);
 
         std::thread::spawn(move || {
             run_download(
                 source, catalog, start, existing, agent, cookies, browser, cancel, tx, handle,
-                speed,
+                pace,
             );
         });
     }
@@ -1800,6 +1814,12 @@ impl AppState {
                 self.save_history();
                 false
             }
+            Event::DownloadSlowed { gap } => {
+                if self.slow_gap.is_none_or(|slower| gap > slower) {
+                    self.slow_gap = Some(gap);
+                }
+                false
+            }
             Event::DownloadFailed {
                 next,
                 message,
@@ -1809,6 +1829,7 @@ impl AppState {
                     return false;
                 }
                 self.save_history();
+                self.session.stop = None;
                 self.session.next = next;
                 self.session
                     .log(crate::model::LogKind::Error, "下载中断", &message);
@@ -1950,12 +1971,11 @@ fn run_download(
     cancel: Arc<AtomicBool>,
     tx: mpsc::Sender<Event>,
     handle: Option<AppHandle<AppState>>,
-    speed: crate::pace::Speed,
+    pace: (Duration, Duration, Duration),
 ) {
     let total = catalog.chapters.len();
     let catalog = Arc::new(catalog);
-    let (floor, ceiling, gap) = speed.spacing(source.chapter_delay_min, source.chapter_delay_max);
-    let pacer = Arc::new(crate::pace::Pacer::new(floor, ceiling, gap));
+    let pacer = Arc::new(crate::pace::Pacer::new(pace.0, pace.1, pace.2));
     let next_index = Arc::new(AtomicUsize::new(start));
     // One panel at a time: a browser fallback drives the single web view.
     let browser_gate = Arc::new(Mutex::new(()));
@@ -2030,6 +2050,7 @@ fn run_download(
                 let result = crawler.fetch_chapter(chapter, &mut on_transport);
                 if crawler.took_rate_limit() {
                     pacer.throttled();
+                    let _ = tx.send(Event::DownloadSlowed { gap: pacer.gap() });
                 } else {
                     pacer.settled();
                 }
@@ -2610,6 +2631,58 @@ mod tests {
             result: Err(("HTTP 429".to_string(), false)),
             took: std::time::Duration::from_millis(100),
         }
+    }
+
+    #[test]
+    fn a_run_that_hits_a_rate_limit_offers_to_continue() {
+        let mut state = state();
+        state.session.catalog = Some(crate::model::BookCatalog {
+            title: "极道天魔".to_string(),
+            source_url: "https://www.69shuba.com/book/90028/".to_string(),
+            chapters: (0..3)
+                .map(|i| crate::model::ChapterRef {
+                    title: format!("第 {i} 章"),
+                    url: format!("https://www.69shuba.com/txt/90028/{i}"),
+                    order: i,
+                })
+                .collect(),
+            ..Default::default()
+        });
+        state.session.stop = Some(Arc::new(AtomicBool::new(false)));
+        state.session.set_phase(Phase::Downloading, "", "");
+        state.handle_event(
+            Event::DownloadFailed {
+                next: 1,
+                message: "请求失败。已自动重试，当前仍未恢复：HTTP 429。".to_string(),
+                needs_manual: false,
+            },
+            &mut Tx::default(),
+        );
+        assert!(state.session.can_resume(), "继续下载 comes back");
+        assert_eq!(state.session.next, 1, "from the chapter that was refused");
+    }
+
+    #[test]
+    fn a_refused_run_keeps_its_slower_gap_for_next_time() {
+        let mut state = state();
+        state.handle_event(
+            Event::DownloadSlowed {
+                gap: Duration::from_millis(1200),
+            },
+            &mut Tx::default(),
+        );
+        assert_eq!(state.slow_gap, Some(Duration::from_millis(1200)));
+        state.handle_event(
+            Event::DownloadSlowed {
+                gap: Duration::from_millis(600),
+            },
+            &mut Tx::default(),
+        );
+        assert_eq!(
+            state.slow_gap,
+            Some(Duration::from_millis(1200)),
+            "the slowest refusal wins"
+        );
     }
 
     #[test]
