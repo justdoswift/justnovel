@@ -176,6 +176,9 @@ pub struct AppState {
     pub panel: PanelView,
     pub show_browser: bool,
     pub panel_submit: Option<String>,
+    /// The book the browser panel is showing, when its address names one of
+    /// this site's books: what the app would open for that address.
+    pub panel_page: Option<String>,
     pub panel_channel: Arc<PanelChannel>,
     panel_client: Option<PanelClient>,
 
@@ -235,6 +238,7 @@ pub fn init() -> AppState {
         panel: PanelView::default(),
         show_browser: false,
         panel_submit: None,
+        panel_page: None,
         panel_channel: Arc::new(PanelChannel::default()),
         panel_client: None,
         events_tx,
@@ -530,6 +534,35 @@ impl AppState {
         }
     }
 
+    /// Whether the page in the browser panel names a book of this site that
+    /// the app can read now, without throwing away downloaded chapters.
+    pub fn panel_page_actionable(&self) -> bool {
+        let Some(page) = &self.panel_page else {
+            return false;
+        };
+        if self.session.busy() || !self.session.chapters.is_empty() {
+            return false;
+        }
+        !self
+            .session
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| &catalog.source_url == page)
+    }
+
+    /// Read the book the browser panel is showing: the user reached its page
+    /// by hand after the site's verification, so that page is the answer.
+    pub fn use_panel_page(&mut self) {
+        let Some(page) = self.panel_page.clone() else {
+            return;
+        };
+        if !self.panel_page_actionable() {
+            return;
+        }
+        self.pending_search_read = false;
+        self.open_address(&page);
+    }
+
     pub fn open_address(&mut self, address: &str) {
         if address.trim().is_empty() || self.session.busy() {
             return;
@@ -651,9 +684,11 @@ impl AppState {
         self.panel.loaded = false;
         self.panel.loading = false;
         self.panel_submit = None;
+        self.panel_page = None;
     }
 
     fn open_panel(&mut self, url: &str) {
+        self.panel_page = None;
         self.panel.url = url.to_string();
         self.panel.title = crate::model::file_name_of(url);
         self.panel.last_error.clear();
@@ -1124,6 +1159,17 @@ impl AppState {
                 self.panel.title = crate::model::file_name_of(&url);
             }
             self.panel.status = "页面已加载。".to_string();
+            // A page the user reached by hand can be the book they want: the
+            // address names one of this site's books, so the app reads it
+            // instead of waiting for a retry of a search that cannot finish.
+            self.panel_page = self
+                .session
+                .source
+                .catalog_url(&url)
+                .map(|page| page.to_string());
+            if self.panel_page.is_some() {
+                self.panel.status = "已到达这本书的目录页。".to_string();
+            }
             for load in &mut self.pending_loads {
                 if load.state == LoadState::Waiting {
                     load.state = LoadState::Navigating;
@@ -1138,6 +1184,10 @@ impl AppState {
                 }
                 self.panel.loading = true;
                 self.panel.status = "正在提交站点搜索…".to_string();
+                return;
+            }
+            if self.panel_page_actionable() {
+                self.use_panel_page();
                 return;
             }
             self.maybe_start_read();
@@ -2258,6 +2308,24 @@ fn scene_failed(s: &mut AppState) {
     );
 }
 
+/// The site asked for a human, and the user has walked to the book's page in
+/// the browser panel: the app can read that page instead of a retry.
+fn scene_panel(s: &mut AppState) {
+    s.session.input = "极道天魔".to_string();
+    s.input_edit.text = s.session.input.clone();
+    s.draft_edit.text = s.session.input.clone();
+    s.session.fail(
+        "69 书吧要求人工验证。在浏览器面板完成验证，再打开这本书。",
+        true,
+    );
+    s.show_browser = true;
+    s.panel.loaded = true;
+    s.panel.title = "极道天魔".to_string();
+    s.panel.url = "https://www.69shuba.com/book/90028/".to_string();
+    s.panel.status = "已到达这本书的目录页。".to_string();
+    s.panel_page = Some(s.panel.url.clone());
+}
+
 fn scene_finished(s: &mut AppState) {
     scene_catalog(s);
     s.session.chapters = sample_chapters(48);
@@ -2358,4 +2426,59 @@ pub static SCENES: &[(&str, fn(&mut AppState))] = &[
     ("export", scene_export),
     ("history", scene_history),
     ("chapters", scene_chapters),
+    ("panel", scene_panel),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> AppState {
+        let mut state = init();
+        // Never touch the user's own history from a test.
+        let dir = std::env::temp_dir().join(format!("justnovel-app-test-{}", std::process::id()));
+        state.history = crate::history::History::new(dir);
+        state
+    }
+
+    fn failed_search() -> AppState {
+        let mut state = state();
+        state.session.input = "极道天魔".to_string();
+        state.session.fail("站点要求人工验证。", true);
+        state
+    }
+
+    #[test]
+    fn a_book_page_reached_in_the_panel_is_read() {
+        let mut state = failed_search();
+        state.on_panel_load(true, "https://www.69shuba.com/book/90028.htm".to_string());
+        assert_eq!(
+            state.session.input,
+            "https://www.69shuba.com/book/90028/"
+        );
+    }
+
+    #[test]
+    fn a_search_page_in_the_panel_is_not_a_book() {
+        let mut state = failed_search();
+        state.on_panel_load(
+            true,
+            "https://www.69shuba.com/modules/article/search.php?searchkey=1".to_string(),
+        );
+        assert_eq!(state.session.input, "极道天魔");
+        assert!(!state.panel_page_actionable());
+    }
+
+    #[test]
+    fn a_book_page_does_not_replace_downloaded_chapters() {
+        let mut state = failed_search();
+        state.session.chapters.push(crate::model::Chapter {
+            title: "第 1 章".to_string(),
+            plain_text: "正文".to_string(),
+            order: 0,
+        });
+        state.on_panel_load(true, "https://www.69shuba.com/book/90028.htm".to_string());
+        assert_eq!(state.session.input, "极道天魔");
+        assert!(!state.panel_page_actionable());
+    }
+}

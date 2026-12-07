@@ -1292,6 +1292,29 @@ fn browser_card(s: &AppState, t: &Theme) -> El {
                 .truncate(),
         )
         .child(el().grow(1.0));
+    let header = if s.panel_page_actionable() {
+        header.child(clickable(
+            row()
+                .key("panel-page")
+                .h(24.0)
+                .px(10.0)
+                .items_center()
+                .radius(12.0)
+                .fill(t.accent)
+                .hover(t.accent_hover)
+                .press(t.accent_pressed)
+                .child(
+                    text("读取这个目录")
+                        .font(ts(12.0, 400.0))
+                        .color(t.accent_ink)
+                        .a11y_hidden(),
+                ),
+            "读取这个目录",
+            |s: &mut AppState| s.use_panel_page(),
+        ))
+    } else {
+        header
+    };
     let slot = el().key("browser-slot").grow(1.0).min_h(0.0).on_layout_tx(
         |s: &mut AppState, rect: [f32; 4], tx: &mut Tx| {
             s.panel.bounds = rect;
