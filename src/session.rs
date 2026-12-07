@@ -311,9 +311,13 @@ impl Session {
             parsed.body_font = old.body_font;
             parsed.front_page_text = old.front_page_text.clone();
             parsed.show_source = old.show_source;
-            parsed.cover_image = old.cover_image.clone();
-            parsed.cover_type = old.cover_type.clone();
-            parsed.cover_ext = old.cover_ext.clone();
+            // A cover the user picked replaces the site's; an empty old one
+            // must not erase the cover the catalog just downloaded.
+            if !old.cover_image.is_empty() {
+                parsed.cover_image = old.cover_image.clone();
+                parsed.cover_type = old.cover_type.clone();
+                parsed.cover_ext = old.cover_ext.clone();
+            }
         }
         if parsed.front_page_text.is_empty() {
             parsed.front_page_text = DEFAULT_FRONT_PAGE_BODY_TEXT.to_string();
@@ -430,5 +434,42 @@ mod tests {
             session.set_phase(phase, "", "");
             assert_eq!(session.busy(), busy, "{phase:?}");
         }
+    }
+
+    #[test]
+    fn a_downloaded_cover_survives_a_catalog_reparse() {
+        let mut session = Session::new(*crate::sources::Source::for_kind(SourceKind::Shuba69));
+        session.catalog = Some(catalog());
+
+        let mut parsed = catalog();
+        parsed.cover_image = vec![0xFF, 0xD8, 0xFF];
+        parsed.cover_type = "image/jpeg".into();
+        parsed.cover_ext = "jpg".into();
+        session.keep_editable_metadata(parsed);
+
+        let kept = session.catalog.as_ref().unwrap();
+        assert_eq!(kept.cover_image, vec![0xFF, 0xD8, 0xFF]);
+        assert_eq!(kept.cover_type, "image/jpeg");
+        assert_eq!(kept.cover_ext, "jpg");
+    }
+
+    #[test]
+    fn a_cover_the_user_picked_beats_the_sites() {
+        let mut session = Session::new(*crate::sources::Source::for_kind(SourceKind::Shuba69));
+        let mut old = catalog();
+        old.cover_image = b"mine".to_vec();
+        old.cover_type = "image/png".into();
+        old.cover_ext = "png".into();
+        session.catalog = Some(old);
+
+        let mut parsed = catalog();
+        parsed.cover_image = b"site".to_vec();
+        parsed.cover_type = "image/jpeg".into();
+        parsed.cover_ext = "jpg".into();
+        session.keep_editable_metadata(parsed);
+
+        let kept = session.catalog.as_ref().unwrap();
+        assert_eq!(kept.cover_image, b"mine".to_vec());
+        assert_eq!(kept.cover_ext, "png");
     }
 }

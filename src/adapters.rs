@@ -67,6 +67,23 @@ impl Adapter {
         }
     }
 
+    /// The address of the book's cover, from the catalog page's address.
+    ///
+    /// Every one of these sites keeps covers at the same path, bucketed by
+    /// the book id: `/files/article/image/<id/1000>/<id>/<id>s.jpg`.
+    pub fn cover_url(&self, base: &Url) -> Option<Url> {
+        let (host, id) = match self {
+            Adapter::Shuba69 => ("https://cdn.cdnshu.com", shuba69_book_id(base)?),
+            Adapter::Piaotian => ("https://www.piaotia.com", piaotian_book_id(base)?),
+            Adapter::Sto9 => ("https://sto9.com", sto9_book_id(base)?.parse().ok()?),
+        };
+        let bucket = id / 1000;
+        Url::parse(&format!(
+            "{host}/files/article/image/{bucket}/{id}/{id}s.jpg"
+        ))
+        .ok()
+    }
+
     /// Pages carrying the book's title and author, when the catalog page
     /// lacks them.
     pub fn metadata_urls(&self, base: &Url) -> Vec<Url> {
@@ -849,6 +866,31 @@ fn sto9_book_id(u: &Url) -> Option<String> {
     Some(parts[1].to_string())
 }
 
+fn piaotian_book_id(u: &Url) -> Option<usize> {
+    let parts: Vec<&str> = u.path().trim_matches('/').split('/').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    if parts[0].eq_ignore_ascii_case("bookinfo") {
+        return parts[2].trim_end_matches(".html").parse().ok();
+    }
+    if parts[0].eq_ignore_ascii_case("html") {
+        return parts[2].parse().ok();
+    }
+    None
+}
+
+fn shuba69_book_id(u: &Url) -> Option<usize> {
+    let parts: Vec<&str> = u.path().trim_matches('/').split('/').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    if parts[0].eq_ignore_ascii_case("book") || parts[0].eq_ignore_ascii_case("txt") {
+        return parts[1].trim_end_matches(".htm").parse().ok();
+    }
+    None
+}
+
 fn sto9_title(html: &str) -> String {
     const PATTERNS: &[&str] = &[
         r#"<meta[^>]+property=["']og:novel:book_name["'][^>]+content=["']([^"']+)["']"#,
@@ -1048,6 +1090,45 @@ mod tests {
         assert_eq!(sto9_book_id(&u).as_deref(), Some("13564"));
         let u = Url::parse("https://sto9.com/book/13564.html").unwrap();
         assert_eq!(sto9_book_id(&u), None);
+    }
+
+    #[test]
+    fn covers_are_addressed_by_book_id() {
+        let cases = [
+            (
+                Adapter::Shuba69,
+                "https://www.69shuba.com/book/27659/",
+                "https://cdn.cdnshu.com/files/article/image/27/27659/27659s.jpg",
+            ),
+            (
+                Adapter::Piaotian,
+                "https://www.piaotia.com/html/8/8502/",
+                "https://www.piaotia.com/files/article/image/8/8502/8502s.jpg",
+            ),
+            (
+                Adapter::Sto9,
+                "https://sto9.com/book/13564/index.html",
+                "https://sto9.com/files/article/image/13/13564/13564s.jpg",
+            ),
+        ];
+        for (adapter, catalog, cover) in cases {
+            assert_eq!(
+                adapter.cover_url(&url(catalog)).as_ref().map(Url::as_str),
+                Some(cover),
+                "{adapter:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cover_is_not_invented_for_a_page_that_names_no_book() {
+        for (adapter, page) in [
+            (Adapter::Shuba69, "https://www.69shuba.com/"),
+            (Adapter::Piaotian, "https://www.piaotia.com/"),
+            (Adapter::Sto9, "https://sto9.com/"),
+        ] {
+            assert_eq!(adapter.cover_url(&url(page)), None, "{adapter:?}");
+        }
     }
 
     #[test]

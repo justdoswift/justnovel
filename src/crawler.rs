@@ -160,6 +160,69 @@ impl Crawler {
         page: &str,
         preferred_html: &str,
     ) -> Result<BookCatalog, CrawlError> {
+        let mut catalog = self.read_catalog(page, preferred_html)?;
+        self.attach_cover(&mut catalog);
+        Ok(catalog)
+    }
+
+    /// Download the book's cover and put it in the catalog, so an export has
+    /// one without the user picking a file. A cover that will not load is
+    /// not an error: the export still works without one.
+    fn attach_cover(&mut self, catalog: &mut BookCatalog) {
+        let Ok(base) = Url::parse(&catalog.source_url) else {
+            return;
+        };
+        let Some(url) = self.adapter.cover_url(&base) else {
+            return;
+        };
+        let Ok(bytes) = self.fetch_bytes(url.as_str()) else {
+            return;
+        };
+        let Some((media_type, ext)) = cover_format(&bytes) else {
+            return;
+        };
+        catalog.cover_image = bytes;
+        catalog.cover_type = media_type.to_string();
+        catalog.cover_ext = ext.to_string();
+    }
+
+    /// Read an image without decoding it as a page.
+    fn fetch_bytes(&self, url: &str) -> Result<Vec<u8>, CrawlError> {
+        let parsed = Url::parse(url).map_err(|_| download_error("封面地址无效。"))?;
+        let agent = if self.agent.is_empty() {
+            "JustNovel"
+        } else {
+            &self.agent
+        };
+        let mut request = self
+            .client
+            .get(parsed)
+            .header(USER_AGENT, agent)
+            .header(ACCEPT, "image/*");
+        if !self.referer.is_empty() {
+            if let Ok(value) = HeaderValue::from_str(&self.referer) {
+                request = request.header(REFERER, value);
+            }
+        }
+        let response = request
+            .send()
+            .map_err(|err| download_error(err.to_string()))?;
+        if !response.status().is_success() {
+            return Err(download_error("封面下载失败。"));
+        }
+        let mut body = Vec::new();
+        response
+            .take(4 * 1024 * 1024)
+            .read_to_end(&mut body)
+            .map_err(|err| download_error(err.to_string()))?;
+        Ok(body)
+    }
+
+    fn read_catalog(
+        &mut self,
+        page: &str,
+        preferred_html: &str,
+    ) -> Result<BookCatalog, CrawlError> {
         let base = Url::parse(page).map_err(|_| download_error("目录页 URL 无效。"))?;
 
         if !preferred_html.is_empty() && !looks_like_challenge_page(preferred_html) {
@@ -608,6 +671,24 @@ fn cookie_header_string(cookie: &BrowserCookie) -> String {
     value
 }
 
+/// The media type and file extension of an image, read from its leading
+/// bytes so a mislabelled or extensionless cover still exports correctly.
+fn cover_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some(("image/jpeg", "jpg"));
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(("image/png", "png"));
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some(("image/gif", "gif"));
+    }
+    if bytes.len() > 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return Some(("image/webp", "webp"));
+    }
+    None
+}
+
 /// A small jitter without pulling a random number generator into the binary:
 /// the caller only wants the site to see a human's uneven pace.
 fn jitter(max_ms: u64) -> u64 {
@@ -641,6 +722,26 @@ mod tests {
         assert!(!looks_like_challenge_page("<title>第 1 章</title>"));
     }
 
+    #[test]
+    fn cover_format_follows_the_bytes_not_the_name() {
+        assert_eq!(
+            cover_format(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00]),
+            Some(("image/jpeg", "jpg"))
+        );
+        assert_eq!(
+            cover_format(b"\x89PNG\r\n\x1a\n\x00\x00"),
+            Some(("image/png", "png"))
+        );
+        assert_eq!(
+            cover_format(b"RIFF\x00\x00\x00\x00WEBPVP8 "),
+            Some(("image/webp", "webp"))
+        );
+        // A blocked request answers with an HTML page, which must not be
+        // written into the EPUB as a cover.
+        assert_eq!(cover_format(b"<!doctype html><html>"), None);
+        assert_eq!(cover_format(b""), None);
+    }
+
     fn live_site(name: &str, kind: crate::model::SourceKind, page: &str, min_chapters: usize) {
         let source = *crate::sources::Source::for_kind(kind);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -653,6 +754,12 @@ mod tests {
             "{name}: {} chapters, want at least {min_chapters}",
             catalog.chapters.len()
         );
+        assert!(
+            !catalog.cover_image.is_empty(),
+            "{name}: no cover downloaded"
+        );
+        assert_eq!(catalog.cover_type, "image/jpeg", "{name}: cover type");
+        assert_eq!(catalog.cover_ext, "jpg", "{name}: cover extension");
         let chapter = catalog.chapters[0].clone();
         let (content, _) = crawler
             .fetch_chapter(&chapter, &mut |_| {})
@@ -723,5 +830,20 @@ mod tests {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
         assert!(archive.by_name("OEBPS/chapter-001.xhtml").is_ok());
         assert!(archive.by_name("OEBPS/chapter-003.xhtml").is_ok());
+        let cover_size = archive
+            .by_name("OEBPS/cover.jpg")
+            .expect("cover in epub")
+            .size();
+        assert!(cover_size > 1000, "cover looks empty");
+        let opf = {
+            let mut file = archive.by_name("OEBPS/content.opf").expect("opf");
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut file, &mut text).expect("opf text");
+            text
+        };
+        assert!(
+            opf.contains(r#"properties="cover-image""#),
+            "cover not declared in the package"
+        );
     }
 }

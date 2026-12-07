@@ -495,6 +495,14 @@ impl AppState {
         self.session.browser_search = false;
         self.pending_search_read = false;
         self.session.hits = hits;
+        // The user may have walked to the book while the search was still
+        // running, which is why nothing else adopted it: adopt it now. The
+        // phase has to leave Searching first, or the panel page looks busy.
+        self.session.set_phase(Phase::Idle, "", "");
+        if self.panel_page_actionable() {
+            self.use_panel_page();
+            return;
+        }
         if self.session.hits.is_empty() {
             self.session.log(
                 crate::model::LogKind::Warn,
@@ -2610,6 +2618,23 @@ mod tests {
         );
         assert_eq!(state.session.input, "极道天魔");
         assert!(!state.panel_page_actionable());
+    }
+
+    #[test]
+    fn a_book_page_reached_during_a_search_is_read_when_it_ends() {
+        let mut state = failed_search();
+        // The user searched, the site asked for verification, and while the
+        // search was still running they walked to the book themselves.
+        state.session.hits.clear();
+        state.session.set_phase(Phase::Searching, "正在搜索…", "");
+        state.panel_page = Some("https://www.69shuba.com/book/90028/".to_string());
+
+        state.finish_search(state.session.op_seq, Vec::new());
+
+        assert_eq!(
+            state.session.input,
+            "https://www.69shuba.com/book/90028/"
+        );
     }
 
     fn fetched(index: usize) -> Fetched {

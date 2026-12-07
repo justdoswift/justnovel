@@ -44,13 +44,13 @@ impl Speed {
     pub fn spacing(self, site_min: Duration, site_max: Duration) -> (Duration, Duration, Duration) {
         match self {
             Speed::Standard => (site_min, site_max, site_min + (site_max - site_min) / 2),
-            // Start close to the site's floor; the run finds the rest out by
-            // backing off from a real refusal, never by guessing ahead.
-            Speed::Fast => (
-                Duration::from_millis(400),
-                site_max,
-                Duration::from_millis(600),
-            ),
+            // Half the site's own floor, never below 700 ms. 69shuba refuses a
+            // run that starts at a shorter spacing, and a refusal costs more
+            // than the time it saves.
+            Speed::Fast => {
+                let floor = (site_min / 2).max(Duration::from_millis(700)).min(site_max);
+                (floor, site_max, (floor * 2).min(site_max))
+            }
         }
     }
 }
@@ -235,12 +235,22 @@ mod tests {
     }
 
     #[test]
-    fn the_fast_speed_starts_near_the_site_floor() {
+    fn the_fast_speed_stays_slower_than_the_site_allows() {
+        // 69shuba asks for 1.5-3 s. Half of that, 750 ms, is slow enough that
+        // the run is not refused on its first requests.
         let (floor, ceiling, start) =
             Speed::Fast.spacing(Duration::from_millis(1500), Duration::from_secs(3));
-        assert_eq!(floor, Duration::from_millis(400));
+        assert_eq!(floor, Duration::from_millis(750));
         assert_eq!(ceiling, Duration::from_secs(3));
-        assert_eq!(start, Duration::from_millis(600));
+        assert_eq!(start, Duration::from_millis(1500));
+
+        // A site with a short gap still keeps a human pace, without asking
+        // for more than the site's own maximum.
+        let (floor, ceiling, start) =
+            Speed::Fast.spacing(Duration::from_millis(300), Duration::from_millis(700));
+        assert_eq!(floor, Duration::from_millis(700));
+        assert_eq!(ceiling, Duration::from_millis(700));
+        assert_eq!(start, Duration::from_millis(700));
     }
 
     #[test]
