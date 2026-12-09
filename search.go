@@ -33,6 +33,25 @@ func (s Source) parseSearch(html string, base *url.URL) []SearchHit {
 	return s.ParseSearch(html, base)
 }
 
+// answeredSearch reports whether the page is the site's results page at all,
+// rather than a homepage or a 404 the site answered instead of searching.
+//
+// A site that breaks its own search endpoint answers 200 with its front page.
+// Its parser finds no books there, which looks exactly like a site that has no
+// such title: the app told the user to try another keyword, and they did, over
+// and over. Counting results is only honest when the page was a results page
+// to begin with. The search form is no evidence either, because the homepage
+// carries it too; the results table is.
+func (s Source) answeredSearch(html string) bool {
+	for _, marker := range s.SearchMarkers {
+		if marker != "" && strings.Contains(strings.ToLower(html), strings.ToLower(marker)) {
+			return true
+		}
+	}
+	// A site that names no marker can only be judged by its books.
+	return len(s.SearchMarkers) == 0
+}
+
 // searchLink is one anchor of a search page, with its text and href.
 type searchLink struct {
 	Text string

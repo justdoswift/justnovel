@@ -146,3 +146,32 @@ func TestPiaotianBookPageResolvesToCatalog(t *testing.T) {
 		t.Errorf("catalog = %q, want %q", got.String(), want)
 	}
 }
+
+// TestHomepageIsNotAnEmptyResult is the bug that made 修真四万年 "not exist":
+// 69shuba broke its own search endpoint and answered every query with its
+// homepage. The parser found no books, which looked exactly like a site with
+// no such title, and the app told the user to try another keyword.
+func TestHomepageIsNotAnEmptyResult(t *testing.T) {
+	home := `<html><head><title>69书吧</title></head><body>
+	<form action="/modules/article/search.php" method="post">
+		<input type="text" name="searchkey" value="请输入搜索内容！"/>
+		<input type="hidden" name="searchtype" value="all"/>
+	</form>
+	<p>首页 排行榜 完本小说 小说分类</p></body></html>`
+
+	shuba := SourceFor(SourceShuba69)
+	if got := shuba.parseSearch(home, mustParseURL(shuba.SearchURL("修真四万年"))); len(got) != 0 {
+		t.Fatalf("homepage parsed into %d books, want 0", len(got))
+	}
+	if shuba.answeredSearch(home) {
+		t.Error("a homepage still carrying the search form was taken for a results page")
+	}
+
+	// The results page carries the same form, so it is a real "no results".
+	results := `<html><body><form action="/modules/article/search.php" method="post">
+		<input name="searchkey"/></form>
+		<table><tr><th>文章名称</th></tr></table></body></html>`
+	if !shuba.answeredSearch(results) {
+		t.Error("a real results page was taken for a broken endpoint")
+	}
+}

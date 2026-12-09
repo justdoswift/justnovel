@@ -48,6 +48,10 @@ type Source struct {
 	SearchURL func(query string) string
 	// ParseSearch reads the search page's links into books.
 	ParseSearch func(html string, base *url.URL) []SearchHit
+	// SearchMarkers are structural strings only the site's results page
+	// carries: what tells a real "no such book" from a broken endpoint
+	// answering with an ordinary page.
+	SearchMarkers []string
 }
 
 // Sources lists the sites the app reads, in the order the source menu shows
@@ -71,6 +75,9 @@ var Sources = []Source{
 		NormalizeCatalog: shuba69CatalogURL,
 		SearchURL:        shuba69SearchURL,
 		ParseSearch:      parseShuba69Search,
+		// A result is a row of the site's results table; its homepage,
+		// which is what it answers when the endpoint is broken, has none.
+		SearchMarkers:    []string{"<tr"},
 	},
 	{
 		Kind:                  SourcePiaotian,
@@ -283,6 +290,8 @@ type Adapter interface {
 	// MetadataURLs are pages carrying the book's title and author, when the
 	// catalog page lacks them.
 	MetadataURLs(base *url.URL) []*url.URL
+	// CoverURL is the book's cover, when the address names a book.
+	CoverURL(base *url.URL) *url.URL
 }
 
 // AdapterFor returns the parser of a source.

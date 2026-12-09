@@ -68,9 +68,10 @@ func TestShootMoreMenu(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 820)
 	tt.Frame()
-	// The more button ends the status bar: 16 for the stage's padding and
-	// 20 for the rail's, then half of its 28pt width.
-	tt.ClickAt(1280-16-20-14, 820-16-26)
+	// The more button ends the status bar: 14 for the stage's inset (the
+	// content runs to the window edges), then half of its 28pt width. The
+	// status bar is 40 tall and ends at the content's bottom edge.
+	tt.ClickAt(1280-14-14, 820-20)
 	tt.Frame()
 
 	// The headless renderer cannot paint a native popover, so the items are
@@ -143,6 +144,46 @@ func TestShootButtonStates(t *testing.T) {
 }
 
 var shootStates = []shootState{
+	{"23-browser-panel", func(a *app) {
+		*a.session.Input() = "https://www.69shuba.com/book/90028/"
+		a.session.catalog = &BookCatalog{
+			Title:     "苟在武道世界成圣",
+			Author:    "南山南",
+			SourceURL: "https://www.69shuba.com/book/90028/",
+			Chapters:  sampleRefs(120),
+		}
+		a.session.setPhase(PhaseCatalogReady, "目录已就绪，共 120 章。", "")
+		a.showBrowser = true
+		if panel, ok := a.panel.(*fakePanel); ok {
+			panel.mu.Lock()
+			panel.loaded = true
+			panel.loading = false
+			panel.title = "苟在武道世界成圣最新章节列表"
+			panel.status = "已加载"
+			panel.mu.Unlock()
+			panel.page.setURL("https://www.69shuba.com/book/90028/")
+		}
+	}},
+	{"24-rate-limited", func(a *app) {
+		*a.session.Input() = "https://www.69shuba.com/book/90028/"
+		a.session.catalog = &BookCatalog{
+			Title:     "苟在武道世界成圣",
+			Author:    "南山南",
+			SourceURL: "https://www.69shuba.com/book/90028/",
+			Chapters:  sampleRefs(120),
+		}
+		a.session.chapters = sampleChapters(47)
+		a.session.next = 47
+		seedLog(a, 47)
+		a.session.setPhase(PhaseFailed, "下载中断。", "站点持续限流（HTTP 429），已等待 45 秒。")
+		a.session.autoResumeAt = time.Now().Add(27 * time.Second)
+		a.session.progress = &Progress{
+			Completed: 47, Total: 120,
+			CurrentTitle: "第48章 断剑", CurrentIndex: 48,
+			LastTitle: "第47章 夜行", LastIndex: 47, HasLast: true,
+		}
+	}},
+
 	{"01-empty", func(a *app) {}},
 	{"02-results", func(a *app) {
 		*a.session.Input() = "武道"

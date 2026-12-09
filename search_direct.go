@@ -54,6 +54,15 @@ func searchDirectly(ctx context.Context, source Source, query string) ([]SearchH
 		return nil, false, fmt.Errorf("%s 返回了 %d", source.Name, resp.StatusCode)
 	}
 
+	// A site that answers its search with something other than a results
+	// page (its homepage, a 404) has not searched at all. Saying "no such
+	// book" there sends the user to try keyword after keyword against a
+	// broken endpoint, so it is reported as the site refusing, which hands
+	// the search to the browser panel.
+	if !source.answeredSearch(page) {
+		return nil, true, nil
+	}
+
 	base, err := url.Parse(target)
 	if err != nil {
 		return nil, false, err

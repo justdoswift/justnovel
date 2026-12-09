@@ -14,6 +14,16 @@ import (
 // Glass belongs to the window furniture; the catalog, the log, the sheets
 // and the primary action stay opaque so long reading sessions keep their
 // contrast. The J seal and system blue remain the only brand accents.
+// sidebarWidth is the library's fixed width. The title bar band and the
+// toolbar row share one height, so the sidebar and the content start on the
+// same line under the traffic lights, as a native source list does.
+const (
+	sidebarWidth  float32 = 232
+	titleBarBand  float32 = 52
+	contentRowH   float32 = 28
+	sidebarRowH   float32 = 30
+)
+
 var (
 	canvas     = ui.Hex("#eef0f4")
 	contentBg  = ui.Hex("#ffffff")
@@ -30,18 +40,22 @@ var (
 
 	accent    = ui.Hex("#007aff")
 	accentInk = ui.Hex("#ffffff")
-	seal      = ui.Hex("#b3402f")
-	danger    = ui.Hex("#ff3b30")
-	warning   = ui.Hex("#ff9500")
-	success   = ui.Hex("#34c759")
+	// accentText is the darker blue for blue words: #007aff on white is
+	// 3.9:1, under what an 11–12pt label needs to be read.
+	accentText = ui.Hex("#0057b8")
+	seal       = ui.Hex("#b3402f")
+	danger     = ui.Hex("#ff3b30")
+	warning    = ui.Hex("#ff9500")
+	success    = ui.Hex("#34c759")
 
 	dangerText  = ui.Hex("#d70015")
 	warningText = ui.Hex("#8a4b00")
 	successText = ui.Hex("#1e7a34")
 
-	selection   = ui.RGBA(0, 122, 255, 0.12)
-	progressBg  = ui.RGBA(0, 0, 0, 0.08)
-	sheetShadow = ui.RGBA(30, 41, 59, 0.18)
+	selection       = ui.RGBA(0, 122, 255, 0.12)
+	selectionStrong = ui.RGBA(0, 122, 255, 0.18)
+	progressBg      = ui.RGBA(0, 0, 0, 0.08)
+	sheetShadow     = ui.RGBA(30, 41, 59, 0.18)
 	// Chrome tinted toward the canvas it floats over: the sidebar and the
 	// toolbar read as material, not as two more white panels beside the
 	// reading surface.
@@ -82,17 +96,28 @@ var theme = func() *ui.Theme {
 	return t
 }()
 
-// glassChrome is the window furniture's material, tinted toward the canvas
-// so it stays a step away from the white reading surface.
-func glassChrome(e ui.Element) ui.Element {
-	return e.Material(glass.Glass{Tint: chromeTint, Clarity: 0.12})
+// chromeFill is the flat color the window furniture sits on. It is the color
+// the native material resolves to on a light desktop, so the headless renders
+// and older macOS still show the chrome the real window shows.
+var chromeFill = ui.Hex("#ececee")
+
+// chromeMaterial paints the window furniture: the native material where the
+// system provides one, and the flat fallback otherwise, so the sidebar and
+// the toolbar never disagree.
+func chromeMaterial(c *ui.Context, e ui.Element) ui.Element {
+	if c.Vibrancy() {
+		return glassChrome(e)
+	}
+	return e.Background(chromeFill)
 }
 
-// glassBar lifts the floating toolbar off the canvas. The material has no
-// border or shadow, so without a lighter tone of its own the bar would
-// disappear into the window background.
-func glassBar(e ui.Element) ui.Element {
-	return e.Material(glass.Glass{Tint: ui.RGBA(243, 245, 249, 0.55), Clarity: 0.12})
+// glassChrome is the window furniture's material: the sidebar and the title
+// bar band read as one surface above the white content, as in a native
+// source-list window. The tint keeps a step of gray so the furniture still
+// separates from the content where the system draws no blur (headless
+// renders, older macOS).
+func glassChrome(e ui.Element) ui.Element {
+	return e.Material(glass.Glass{Tint: chromeTint, Clarity: 0.12})
 }
 
 // One stroke weight, round caps, drawn on a 16 grid — the whole icon set.
@@ -114,7 +139,15 @@ var (
 // view draws the window: the library on the left, the work on the right.
 func (a *app) view(c *ui.Context) {
 	c.SetTheme(theme)
-	c.Root().Background(canvas)
+	// The window's material shows wherever the view paints nothing: the
+	// sidebar and the title bar band. Where the system draws no material
+	// (headless renders, older macOS) the root still needs a surface, or the
+	// sidebar would show the raw drawable.
+	if c.Vibrancy() {
+		c.Root().Background(ui.Transparent)
+	} else {
+		c.Root().Background(chromeFill)
+	}
 
 	bar := c.TitleBar()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
@@ -133,48 +166,54 @@ func (a *app) view(c *ui.Context) {
 // sidebar is the library: the recent downloads and the sites, as the source
 // list of a native window, with the window's material showing through.
 func (a *app) sidebar(c *ui.Context, bar ui.TitleBar) {
-	top := bar.Bottom + 10
-	if top < 16 {
-		top = 16
-	}
-
-	// The sidebar runs square into its 1px divider. A rounded right edge
-	// beside a straight hairline leaves a curved wedge of canvas at both
-	// ends, which reads as a broken border.
-	column := glassChrome(ui.Column(c).Width(228).Shrink(0).
-		Padding(top, 10, 12, 10).Gap(0))
+	// The sidebar runs square into its 1px divider and on up to the top
+	// edge, beside the traffic lights, as a source list does: no floating
+	// card, no rounded edge beside a straight hairline.
+	column := chromeMaterial(c, ui.Column(c).Width(sidebarWidth).Shrink(0).
+		Padding(0, 0, 0, 0).Gap(0))
 	column.Children(func() {
-		a.brand(c)
-		ui.Box(c).Height(18).Shrink(0)
+		// The brand takes the title bar band, beside the traffic lights, so
+		// the sidebar's first row starts on the same line as the content's.
+		a.brand(c, bar)
 
-		a.sidebarRecent(c)
-		ui.Box(c).Height(16).Shrink(0)
-		a.sidebarSources(c)
+		ui.Column(c).Padding(0, 10, 10, 10).Gap(0).Children(func() {
+			a.sidebarRecent(c)
+			a.sidebarSources(c)
 
-		ui.Spacer(c)
-		ui.Text(c, "仅抓取你有权访问的公开页面").
-			FontSize(11).TextColor(textSidebar).Padding(0, 8).MaxLines(2).LineHeight(1.4)
-	})
-}
-
-func (a *app) brand(c *ui.Context) {
-	ui.Row(c).Height(30).Padding(0, 8).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Column(c).Size(20, 20).Radius(5).Background(seal).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, "J").FontSize(11).FontWeight(600).TextColor(accentInk)
+			ui.Spacer(c)
+			ui.Text(c, "仅抓取你有权访问的公开页面").
+				FontSize(11).TextColor(textSidebar).Padding(0, 10).MaxLines(2).LineHeight(1.4)
 		})
-		ui.Text(c, "justnovel").FontSize(13).FontWeight(600).TextColor(textMain)
 	})
 }
 
-// sidebarSection is the small gray heading of a group of sidebar rows.
+// brand is the wordmark in the title bar band, large enough to read as the
+// app's name rather than as a row label, and clear of the traffic lights.
+func (a *app) brand(c *ui.Context, bar ui.TitleBar) {
+	left := bar.Left
+	if left < 12 {
+		left = 12
+	}
+	ui.Row(c).Height(titleBarBand).Shrink(0).Padding(0, 12, 0, left+6).
+		Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+		ui.Column(c).Size(22, 22).Radius(6).Background(seal).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Text(c, "J").FontSize(12).FontWeight(700).TextColor(accentInk)
+		})
+		ui.Text(c, "justnovel").FontSize(15).FontWeight(700).TextColor(textMain)
+	})
+}
+
+// sidebarSection is the small gray heading of a group of sidebar rows, and
+// the hairline that closes the group above it, as a native source list.
 func (a *app) sidebarSection(c *ui.Context, title string, count int) {
-	ui.Row(c).Height(24).Padding(0, 8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(26).Padding(0, 10).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontSize(11).FontWeight(600).TextColor(textSidebar).Grow(1)
 		if count > 0 {
 			ui.Text(c, itoa(count)).FontSize(11).TextColor(textSidebar).FontFeatures("tnum")
 		}
 	})
+	ui.Box(c).Height(1).Shrink(0).Margin(0, 10, 8, 10).Background(separator)
 }
 
 // sidebarRecent is the last few books, as a way back into earlier work.
@@ -237,12 +276,13 @@ func (a *app) sidebarSources(c *ui.Context) {
 
 			iconColor, labelColor := textSoft, textMain
 			switch {
-			case selected && c.WindowActive():
-				row.Background(accent)
-				iconColor, labelColor = accentInk, accentInk
 			case selected:
-				row.Background(inactiveSelection)
-				iconColor, labelColor = textMain, textMain
+				// A native source list lifts what is chosen off the
+				// material as a raised white pill; the accent stays for
+				// the one action in the toolbar.
+				row.Background(contentBg)
+				row.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.10))
+				iconColor, labelColor = accent, textMain
 			case row.Hovered():
 				row.Background(fill)
 			}
@@ -276,27 +316,36 @@ func (a *app) toolbar(c *ui.Context) {
 	width, _ := c.Size()
 	narrow := width < 1100
 
-	ui.Column(c).Shrink(0).Padding(12, 16, 0, 16).Children(func() {
-		glassBar(ui.Row(c).Height(52).Padding(0, 16).Gap(10).AlignItems(ui.Center).
-			Radius(14)).DragWindow().Children(func() {
+	// The toolbar is a plain row in the shared title band, not a floating
+	// card: the sidebar's material runs across it, and the hairlines at its
+	// foot separate it from the content, as in a native window.
+	ui.Column(c).Shrink(0).Children(func() {
+		band := ui.Row(c).Height(titleBarBand).Padding(0, 14).Gap(10).AlignItems(ui.Center).DragWindow()
+		chromeMaterial(c, band).Children(func() {
 			// The identity grows into every spare point; a spacer beside it
 			// would split that space and cut the title early.
 			a.toolbarIdentity(c)
 
 			a.searchField(c, narrow)
 
-			a.toolbarIconButton(c, iconHistory, "历史", textSidebar, narrow, a.openHistory)
+			a.toolbarIconButton(c, iconHistory, "历史", textSidebar, narrow, false, a.openHistory)
 
 			if a.panel != nil && a.panel.State().Loaded {
 				label := "浏览器"
 				if a.panelVisible() {
 					label = "收起浏览器"
 				}
-				a.toolbarIconButton(c, iconGlobe, label, textSidebar, narrow,
+				// A toggle, not an action: while the page is in front it
+				// keeps the pressed face, so the toolbar says what is shown.
+				a.toolbarIconButton(c, iconGlobe, label, textSidebar, narrow, a.panelVisible(),
 					func() { a.showBrowser = !a.panelVisible() })
 			}
 			a.topActionButton(c)
 		})
+		// One hairline closes the chrome, and the content runs to the
+		// window edges under it: no inset card leaves a gray frame around
+		// the reading surface.
+		ui.Box(c).Height(1).Shrink(0).Background(separator)
 	})
 }
 
@@ -309,16 +358,19 @@ func (a *app) searchField(c *ui.Context, narrow bool) {
 		query = &a.searchDraft
 	}
 
+	// The field gives way to the book's name before the name starts losing
+	// characters: a search box at rest is the least useful thing in a narrow
+	// window, and the title is the only thing that says what is open.
 	width := float32(240)
 	if narrow {
-		width = 160
+		width = 150
 	}
 
 	field := ui.SearchField(c, query).
 		Placeholder("搜索书名或地址").
 		PlaceholderColor(textSoft).
 		FontSize(13).Height(30).Width(width).Padding(0, 10).
-		Background(fill).Border(1, separator).Radius(9)
+		Background(fill).Border(1, separatorStrong).Radius(9)
 	if a.emptyLibrary() && !a.sheetOpen() {
 		// The first screen has one thing to do: type a book's name.
 		field.AutoFocus()
@@ -350,7 +402,13 @@ func (a *app) toolbarIdentity(c *ui.Context) {
 	ui.Row(c).Grow(1).MinWidth(0).Gap(10).AlignItems(ui.Center).Children(func() {
 		if a.session.Catalog() != nil {
 			catalog := a.session.Catalog()
-			typeCover(c, catalog.Title, 26, 34, 14, separator, "")
+			// The site's own cover, when it has one: the letter tile is the
+			// fallback, not the design.
+			if cover := a.catalogCover(); cover != nil {
+				ui.Image(c, cover).Size(26, 34).Radius(4).Border(1, separator)
+			} else {
+				typeCover(c, catalog.Title, 26, 34, 14, separator, "")
+			}
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(textMain).MaxLines(1).Tooltip(title)
@@ -374,7 +432,7 @@ func (a *app) screenTitle() (title, subtitle string) {
 	case s.Catalog() != nil:
 		catalog := s.Catalog()
 		parts := make([]string, 0, 2)
-		if catalog.Author != "" && catalog.Author != "Unknown" {
+		if namesAuthor(catalog.Author) {
 			parts = append(parts, catalog.Author)
 		}
 		parts = append(parts, s.Source().Name)
@@ -411,13 +469,19 @@ func (a *app) toolbarButton(c *ui.Context, label string, color ui.Color, action 
 // toolbarIconButton is a toolbar control of a drawn icon and a short label,
 // as the history and browser controls in the window's toolbar. It is a real
 // button, so it takes the keyboard focus and assistive technology finds it.
-func (a *app) toolbarIconButton(c *ui.Context, icon *ui.SVG, label string, color ui.Color, compact bool, action func()) {
+func (a *app) toolbarIconButton(c *ui.Context, icon *ui.SVG, label string, color ui.Color, compact, active bool, action func()) {
 	b := ui.Button(c, "").Label(label).FontSize(12).Height(28).Padding(0, 8).Radius(6).
 		Background(ui.Transparent).Border(0, ui.Transparent)
 	if compact {
 		b.Width(28).Padding(0)
 	}
-	if b.Hovered() {
+	if active {
+		b.Background(selection)
+		color = accentText
+		if b.Hovered() {
+			b.Background(selectionStrong)
+		}
+	} else if b.Hovered() {
 		b.Background(fill)
 	}
 	b.Children(func() {
@@ -494,12 +558,14 @@ func (a *app) topActionButton(c *ui.Context) {
 // stage is the work in the middle: the results, the book, or the run. The
 // browser panel is placed once, by panelSlot, whichever stage is up.
 func (a *app) stage(c *ui.Context) {
-	ui.Column(c).Grow(1).MinHeight(0).Padding(12, 16, 16, 16).Gap(12).Children(func() {
-		// The library and the browser are sibling panels. Keeping them in
-		// separate containers gives the gap a real layout box instead of
+	// The reading surface runs to the window edges: no inset card, no gray
+	// frame, no rounded corners beside straight hairlines. What separates it
+	// from the chrome is the material above and one 1px line between.
+	ui.Column(c).Grow(1).MinHeight(0).Background(contentBg).Clip().Children(func() {
+		// The library and the browser are siblings, stacked: keeping them in
+		// separate containers gives the split a real layout box instead of
 		// replacing the library with the browser in the same stage.
-		ui.Column(c).Grow(1).MinHeight(0).Background(contentBg).Radius(14).
-			Border(1, separator).Clip().Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case len(a.session.Hits()) > 0:
 				a.resultsStage(c)
@@ -510,8 +576,8 @@ func (a *app) stage(c *ui.Context) {
 			}
 		})
 		if a.panelVisible() {
-			ui.Column(c).Height(300).Shrink(0).MinHeight(180).Background(contentBg).
-				Radius(14).Border(1, separator).Clip().Children(func() {
+			ui.Box(c).Height(1).Shrink(0).Background(separator)
+			ui.Column(c).Height(300).Shrink(0).MinHeight(180).Background(contentBg).Clip().Children(func() {
 				a.browserStage(c)
 			})
 		} else if a.panel != nil && a.panel.WebView() != nil {
@@ -543,15 +609,53 @@ func (a *app) browserStage(c *ui.Context) {
 	}
 
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(40).Padding(0, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(40).Padding(0, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, iconGlobe).Size(13, 13).TextColor(textFaint)
-			ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(textMain).MaxLines(1)
-			ui.Text(c, state.Status).FontSize(11).TextColor(textSoft).MaxLines(1)
-			ui.Spacer(c)
+			ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(textMain).MaxLines(1).Grow(1).MinWidth(0)
+			// A settled page needs no status line: the title already says
+			// which page it is. Only a load in flight or a site asking for a
+			// human adds one.
+			if status := panelStatus(state); status != "" {
+				ui.Text(c, status).FontSize(11).TextColor(textSoft).MaxLines(1)
+			}
+			// One button, for the one thing the page is there for: the user
+			// opened the book by hand, so this reads the page they reached.
+			if state.Loaded && a.session.CanReadPanelPage() {
+				a.readPageButton(c)
+			}
 		})
 		ui.Divider(c).Background(separator).Margin(0, 20, 0, 20)
 		a.panelSlot(c)
 	})
+}
+
+// panelStatus is what the header says under the page's name: nothing while
+// the page just sits there, the load in flight, or the site's demand.
+func panelStatus(state PanelState) string {
+	if state.LastError != "" {
+		return firstLine(state.LastError)
+	}
+	if state.Manual {
+		return "需要在页面里完成验证"
+	}
+	if state.Loading {
+		return "加载中…"
+	}
+	return ""
+}
+
+// readPageButton is the panel's one action: read the page the user reached.
+// It is a soft button — a tint of the action color, not a second filled blue,
+// since the window's filled primary stays in the toolbar.
+func (a *app) readPageButton(c *ui.Context) {
+	b := ui.Button(c, "读取这个目录").FontSize(12).Height(26).Padding(0, 10).Radius(6).
+		Background(selection).Border(0, ui.Transparent).TextColor(accentText)
+	if b.Hovered() {
+		b.Background(selectionStrong)
+	}
+	if b.Clicked() {
+		a.session.ReadPanelPage()
+	}
 }
 
 // panelSlot places the site's web view. It is the only place that does: the
@@ -610,7 +714,7 @@ func (a *app) messageColor() ui.Color {
 // listHeader is the small heading above a list, with an optional count and a
 // quiet action at the trailing edge.
 func (a *app) listHeader(c *ui.Context, title, trailing, actionLabel string, action func()) {
-	ui.Row(c).Height(36).Padding(0, 20).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(36).Padding(0, 14).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontSize(11).FontWeight(600).TextColor(textSoft)
 		if trailing != "" {
 			ui.Text(c, trailing).FontSize(11).TextColor(textSoft).FontFeatures("tnum")
@@ -634,7 +738,7 @@ func (a *app) resultsStage(c *ui.Context) {
 			ui.Column(c).Children(func() {
 				for i, hit := range hits {
 					hit := hit
-					row := clickableRow(ui.Row(c).Height(44).Padding(0, 20).Gap(12).
+					row := clickableRow(ui.Row(c).Height(44).Padding(0, 14).Gap(12).
 						AlignItems(ui.Center), "打开 "+hit.Title, func() { a.session.pickHit(hit) })
 					if row.Hovered() {
 						row.Background(fill)
@@ -722,6 +826,11 @@ func (a *app) progressBand(c *ui.Context, snap *Progress) {
 			ui.Spacer(c)
 			switch a.session.Phase() {
 			case PhaseDownloading:
+				if left := a.session.WaitLeft(); left > 0 {
+					ui.Textf(c, "限流，%d 秒后重试", left).FontSize(11).
+						TextColor(warningText).FontFeatures("tnum")
+					break
+				}
 				if pace := a.paceLabel(snap); pace != "" {
 					ui.Text(c, pace).FontSize(11).TextColor(textSoft).FontFeatures("tnum")
 				}
@@ -731,8 +840,11 @@ func (a *app) progressBand(c *ui.Context, snap *Progress) {
 			case PhaseFailed:
 				// The count stays visible on an interruption: it is the same
 				// question resume answers, and the rail already carries the
-				// reason.
-				if snap.CurrentTitle != "" {
+				// reason. A rate limit says when it tries again by itself.
+				if left := a.session.AutoResumeLeft(); left > 0 {
+					ui.Textf(c, "限流，%d 秒后自动继续", left).FontSize(11).
+						TextColor(warningText).FontFeatures("tnum")
+				} else if snap.CurrentTitle != "" {
 					ui.Text(c, snap.CurrentTitle+" 失败").FontSize(11).
 						TextColor(dangerText).MaxLines(1)
 				}
@@ -757,7 +869,7 @@ func (a *app) catalogPreview(c *ui.Context, catalog *BookCatalog) {
 
 	ui.List(c, nil, len(chapters), func(i int) {
 		chapter := chapters[i]
-		ui.Row(c).Height(32).Padding(0, 20).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(32).Padding(0, 14).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, chapter.Title).FontSize(13).TextColor(textMain).Grow(1).MaxLines(1)
 		})
 		ui.Divider(c).Background(separator).Margin(0, 20, 0, 20)
@@ -821,7 +933,7 @@ func (a *app) logRow(c *ui.Context, line LogLine) {
 	}
 
 	// 27pt of content plus the 1pt divider keeps the log's 28pt rhythm.
-	ui.Row(c).Height(27).Padding(0, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(27).Padding(0, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, line.At.Format("15:04:05")).FontSize(11).
 			TextColor(textSoft).Width(52).FontFeatures("tnum")
 		ui.Icon(c, icon).Size(12, 12).TextColor(markColor).Width(16)
@@ -831,7 +943,7 @@ func (a *app) logRow(c *ui.Context, line LogLine) {
 		}
 		if line.Took > 0 {
 			ui.Text(c, shortDuration(line.Took)).FontSize(11).
-				TextColor(textSoft).Width(44).TextAlign(ui.End).FontFeatures("tnum")
+				TextColor(textSoft).Width(52).TextAlign(ui.End).FontFeatures("tnum")
 		}
 	})
 }
@@ -841,7 +953,7 @@ func (a *app) logRow(c *ui.Context, line LogLine) {
 func (a *app) rail(c *ui.Context) {
 	s := a.session
 
-	glassChrome(ui.Row(c).Height(52).Padding(0, 20).Gap(10).AlignItems(ui.Center)).Children(func() {
+	glassChrome(ui.Row(c).Height(52).Padding(0, 14).Gap(10).AlignItems(ui.Center)).Children(func() {
 		switch {
 		case s.phase == PhaseDownloading:
 			snap := s.Progress()
@@ -855,6 +967,12 @@ func (a *app) rail(c *ui.Context) {
 				}
 			} else {
 				ui.Spacer(c)
+			}
+			// A request the site told to wait says so, and for how long: the
+			// spinner alone reads as stuck.
+			if left := s.WaitLeft(); left > 0 {
+				ui.Textf(c, "限流，%d 秒后重试", left).FontSize(11).
+					TextColor(warningText).FontFeatures("tnum")
 			}
 		case s.phase.Outcome():
 			ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Background(railColor(s.phase))
@@ -873,7 +991,7 @@ func (a *app) rail(c *ui.Context) {
 			if s.phase == PhaseFinished && s.LastSaved() != "" {
 				// The export's next step is finding the file, so it stays on the
 				// bar instead of hiding in the menu.
-				a.toolbarIconButton(c, iconFolder, "在访达中显示", textSidebar, false, a.revealSaved)
+				a.toolbarIconButton(c, iconFolder, "在访达中显示", textSidebar, false, false, a.revealSaved)
 			}
 			if s.CanSkip() {
 				a.toolbarButton(c, "跳过当前章", textSidebar, s.skipChapter)
@@ -980,6 +1098,9 @@ func (a *app) railDetail() string {
 	case PhasePaused:
 		return ""
 	case PhaseFailed:
+		if left := s.AutoResumeLeft(); left > 0 {
+			return fmt.Sprintf("%d 秒后自动继续", left)
+		}
 		if progress := s.Progress(); progress != nil && progress.CurrentTitle != "" {
 			return progress.CurrentTitle
 		}
@@ -1044,13 +1165,14 @@ func (a *app) showRail() bool {
 // at the bottom and shadowed only where it hangs free.
 func (a *app) sheet(c *ui.Context, open *bool, fn func()) {
 	ui.DialogBase(c, open, func(backdrop, sheet ui.Element) {
-		// 12pt above the toolbar plus its 52pt height: the sheet's flat top
-		// edge sits on the floating bar's bottom edge, with no strip between.
-		// The inset matches the toolbar's, so the sheet centers under the bar
-		// instead of under the whole window, where a wide sheet would hang
-		// over the sidebar.
+		// The sheet's flat top edge sits exactly on the chrome's hairline, so
+		// it reads as sliding out from under the toolbar rather than as a
+		// card floating in the middle of the window. The inset matches the
+		// sidebar, so the sheet centres in the content instead of hanging
+		// over the source list.
 		backdrop.Background(ui.Transparent).
-			Justify(ui.Start).AlignItems(ui.Center).Padding(64, 16, 0, 244)
+			Justify(ui.Start).AlignItems(ui.Center).
+			Padding(titleBarBand+1, 16, 0, sidebarWidth+1)
 		// A sheet covers lists and logs, so it is an opaque reading surface:
 		// glass here would let the text behind ghost through the form. The
 		// downward shadow alone lifts it off the content.
@@ -1179,16 +1301,24 @@ func (a *app) historyDialog(c *ui.Context) {
 	if a.pendingDelete {
 		return
 	}
-	height := float32(360 + max(0, min(len(a.historyList), 5)-3)*40)
+	// One height for every history: a height that grew with the records
+	// stretched the detail pane into a field of white beside a long list,
+	// while a short list left one under itself.
+	const height float32 = 300
+	rows := len(a.historyList)
 
 	a.sheet(c, &a.showHistory, func() {
-		ui.Column(c).Width(640).Height(height).Gap(16).Children(func() {
+		ui.Column(c).Width(640).Height(height).Gap(14).Children(func() {
 			sheetTitle(c, "下载历史", "每次下载都会存一份快照，可以随时重新导出。")
 
-			ui.Row(c).Grow(1).MinHeight(0).Gap(12).AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c).Width(200).Gap(1).Children(func() {
-					if len(a.historyList) == 0 {
-						ui.Text(c, "还没有记录").FontSize(12).TextColor(textSoft).Padding(4, 6)
+			ui.Row(c).Grow(1).MinHeight(0).Gap(16).AlignItems(ui.Stretch).Children(func() {
+				// The records are a source list on their own quiet surface: the
+				// empty space under the last row reads as part of the list
+				// instead of a hole cut off by a hairline floating above the
+				// footer.
+				ui.Column(c).Width(196).Padding(4).Gap(1).Background(fill).Radius(8).Clip().Children(func() {
+					if rows == 0 {
+						ui.Text(c, "还没有记录").FontSize(12).TextColor(textSoft).Padding(8, 8)
 						return
 					}
 					if a.historyReveal {
@@ -1207,23 +1337,22 @@ func (a *app) historyDialog(c *ui.Context) {
 						selected := record.ID == a.selectedID
 						row := clickableRow(ui.Row(c).Height(44).Padding(5, 8).Radius(6).Gap(8).
 							AlignItems(ui.Center), record.Title, func() { a.selectHistory(record.ID) })
+						// A tint, not a solid blue block: these rows carry two
+						// lines, and a filled row at this size shouts louder
+						// than the book it names. On the list's own surface the
+						// hover is a step darker instead of the same fill.
 						switch {
-						case selected && c.WindowActive():
-							row.Background(accent)
 						case selected:
-							row.Background(inactiveSelection)
+							row.Background(selectionStrong)
 						case row.Hovered():
 							row.Background(fillStrong)
 						}
 						row.Children(func() {
+							titleColor, metaColor := textMain, textSoft
+							if selected {
+								titleColor, metaColor = accentText, textSoft
+							}
 							ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-								titleColor, metaColor := textMain, textSoft
-								if selected {
-									titleColor, metaColor = accentInk, accentInk
-									if !c.WindowActive() {
-										titleColor, metaColor = textMain, textMain
-									}
-								}
 								ui.Text(c, record.Title).FontSize(12).
 									TextColor(titleColor).MaxLines(1)
 								ui.Textf(c, "%s · %s", record.ProgressLabel(), record.UpdatedAt.Format("01-02")).
@@ -1233,10 +1362,8 @@ func (a *app) historyDialog(c *ui.Context) {
 					}).Grow(1).MinHeight(0)
 				})
 
-				ui.Box(c).Width(1).Shrink(0).Background(separator)
-
-				ui.Column(c).Grow(1).MinWidth(0).Gap(12).Children(func() {
-					record, ok := a.selectedRecord()
+				ui.Column(c).Grow(1).MinWidth(0).Gap(10).Children(func() {
+					summary, ok := a.selectedSummary()
 					if !ok {
 						ui.Spacer(c)
 						ui.Text(c, "还没有下载历史").FontSize(12).TextColor(textSoft).TextAlign(ui.Center)
@@ -1246,28 +1373,29 @@ func (a *app) historyDialog(c *ui.Context) {
 
 					ui.Row(c).Gap(14).AlignItems(ui.Start).Children(func() {
 						if a.historyCover != nil {
-							ui.Image(c, a.historyCover).Size(64, 85).Radius(6).Border(1, separator)
+							ui.Image(c, a.historyCover).Size(60, 80).Radius(6).Border(1, separator)
 						} else {
-							typeCover(c, record.Title, 64, 85, 28, separator, "")
+							typeCover(c, summary.Title, 60, 80, 26, separator, "")
 						}
 						ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, record.Title).FontSize(15).FontWeight(600).
+							ui.Text(c, summary.Title).FontSize(15).FontWeight(600).
 								TextColor(textMain).MaxLines(2)
-							if record.Author != "" && record.Author != "Unknown" {
-								ui.Text(c, record.Author).FontSize(12).TextColor(textSoft).MaxLines(2)
+							if namesAuthor(summary.Author) {
+								ui.Text(c, summary.Author).FontSize(12).TextColor(textSoft).MaxLines(2)
 							}
-							ui.Textf(c, "%s · %s", completeLabel(record), record.SourceHost()).
-								FontSize(11).TextColor(textSoft).MaxLines(1)
+							ui.Textf(c, "%s · %s", completeLabelFor(summary.Downloaded, summary.TotalChapters),
+								hostOf(summary.SourceURL)).FontSize(11).TextColor(textSoft).MaxLines(1)
 						})
 					})
 
-					ui.Column(c).Gap(6).Children(func() {
-						detailRow(c, "进度", record.ProgressLabel())
-						detailRow(c, "更新", record.UpdatedAt.Format("2006-01-02 15:04"))
-						detailRow(c, "创建", record.CreatedAt.Format("2006-01-02 15:04"))
+					ui.Column(c).Gap(5).Children(func() {
+						detailRow(c, "进度", summary.ProgressLabel())
+						detailRow(c, "更新", summary.UpdatedAt.Format("2006-01-02 15:04"))
+						detailRow(c, "创建", summary.CreatedAt.Format("2006-01-02 15:04"))
 					})
 
-					ui.Text(c, historyMessage(record)).FontSize(11).LineHeight(1.6).TextColor(textSoft)
+					ui.Text(c, historyMessageFor(summary.Downloaded, summary.TotalChapters)).
+						FontSize(11).LineHeight(1.6).TextColor(textSoft).MaxLines(2)
 					if a.historyError != "" {
 						ui.Text(c, a.historyError).FontSize(11).TextColor(dangerText)
 					}
@@ -1276,17 +1404,28 @@ func (a *app) historyDialog(c *ui.Context) {
 
 			ui.Divider(c).Background(separator)
 
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Button(c, "关闭").FontSize(12).Height(28).Padding(0, 12).
-					OnClick(func() { a.showHistory = false })
-				ui.Box(c).Width(8).Shrink(0)
-				b := ui.Button(c, "删除记录").FontSize(12).Height(28).Padding(0, 12).
-					TextColor(dangerText).Disabled(a.selectedID == "")
-				if b.Clicked() {
+			// One filled action on the sheet; closing and deleting are words
+			// that take a face only while the pointer is on them.
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				closeButton := ui.Button(c, "关闭").FontSize(12).Height(28).Padding(0, 10).Radius(6).
+					Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textMain)
+				if closeButton.Hovered() {
+					closeButton.Background(fill)
+				}
+				closeButton.OnClick(func() { a.showHistory = false })
+
+				remove := ui.Button(c, "删除记录").FontSize(12).Height(28).Padding(0, 10).Radius(6).
+					Background(ui.Transparent).Border(0, ui.Transparent).TextColor(dangerText).
+					Disabled(a.selectedID == "")
+				if remove.Hovered() {
+					remove.Background(fill)
+				}
+				if remove.Clicked() {
 					a.pendingDelete = true
 				}
+
 				ui.Spacer(c)
-				_, ok := a.selectedRecord()
+				_, ok := a.selectedSummary()
 				ui.PrimaryButton(c, "导出 EPUB").FontSize(12).Height(28).Padding(0, 12).Radius(14).
 					Disabled(!ok).OnClick(a.exportHistory)
 			})
@@ -1294,27 +1433,27 @@ func (a *app) historyDialog(c *ui.Context) {
 	})
 }
 
-func completeLabel(record HistoryRecord) string {
-	if record.Complete() {
+func completeLabelFor(downloaded, total int) string {
+	if total > 0 && downloaded >= total {
 		return "完整 EPUB"
 	}
 	return "部分 EPUB"
 }
 
-func historyMessage(record HistoryRecord) string {
-	if len(record.Chapters) == 0 {
+func historyMessageFor(downloaded, total int) string {
+	switch {
+	case downloaded == 0:
 		return "这条记录还没有保存任何章节内容，因此暂时不能导出文件。"
-	}
-	if !record.Complete() {
+	case total > 0 && downloaded < total:
 		return "此记录保存了当时已下载的内容，导出时只包含这些章节。"
 	}
 	return "此记录保存了完整下载内容，你可以直接再次导出文件。"
 }
 
 func detailRow(c *ui.Context, title, value string) {
-	ui.Row(c).Gap(10).Children(func() {
-		ui.Text(c, title).FontSize(11).TextColor(textSoft).Width(36)
-		ui.Text(c, value).FontSize(12).TextColor(textMain).Grow(1)
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).FontSize(11).TextColor(textSoft).Width(30)
+		ui.Text(c, value).FontSize(12).TextColor(textMain).Grow(1).FontFeatures("tnum")
 	})
 }
 
