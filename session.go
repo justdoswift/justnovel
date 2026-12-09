@@ -88,6 +88,89 @@ type Session struct {
 
 	lastSaved string
 	lastErr   error
+
+	// autoResumeAt is when a rate-limited run tries again by itself. The
+	// countdown shows it, and the manual resume button stays available: the
+	// wait is a convenience, not a lock. autoResumeGen invalidates a
+	// countdown whose run the user has moved past.
+	autoResumeAt  time.Time
+	autoResumeGen int
+
+	// waitUntil is when a rate-limited request in flight may start again, so
+	// a run that is waiting reads as waiting rather than stuck. waitGen
+	// invalidates a redraw loop whose wait is over.
+	waitUntil time.Time
+	waitGen   int
+}
+
+// autoResumeWait is how long a rate-limited run waits before it tries the
+// same chapter again.
+const autoResumeWait = 30 * time.Second
+
+// AutoResumeLeft is how many seconds a rate-limited run has left before it
+// continues by itself; 0 when none is scheduled.
+func (s *Session) AutoResumeLeft() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.autoResumeLeftLocked()
+}
+
+func (s *Session) autoResumeLeftLocked() int {
+	if s.autoResumeAt.IsZero() {
+		return 0
+	}
+	left := int(time.Until(s.autoResumeAt).Seconds() + 0.999)
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// WaitLeft is how many seconds a rate-limited request has left before it
+// tries again; 0 when nothing is waiting.
+func (s *Session) WaitLeft() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.waitUntil.IsZero() {
+		return 0
+	}
+	left := int(time.Until(s.waitUntil).Seconds() + 0.999)
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// noteWait records a rate-limit wait the crawler started, or cleared (zero).
+func (s *Session) noteWait(delay time.Duration) {
+	s.update(func() {
+		s.waitGen++
+		if delay <= 0 {
+			s.waitUntil = time.Time{}
+			return
+		}
+		s.waitUntil = time.Now().Add(delay)
+		gen := s.waitGen
+		go s.redrawWhileWaiting(gen)
+	})
+}
+
+// redrawWhileWaiting keeps the countdown moving without changing state.
+func (s *Session) redrawWhileWaiting(gen int) {
+	for {
+		time.Sleep(500 * time.Millisecond)
+		s.mu.Lock()
+		if gen != s.waitGen || s.waitUntil.IsZero() || s.phase != PhaseDownloading {
+			s.mu.Unlock()
+			return
+		}
+		if time.Now().After(s.waitUntil) {
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		s.invalidate()
+	}
 }
 
 // NewSession starts a session on a site, with nothing open.

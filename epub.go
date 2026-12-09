@@ -187,6 +187,21 @@ func ExportFileName(title string, exported, total int) string {
 }
 
 // coverTypeFor names the media type and extension of a cover image.
+// sniffCover names the image a cover's bytes are, whatever the address
+// called it: a site serves its covers from one address ending in .jpg, and
+// some of them are PNG or WebP.
+func sniffCover(data []byte) (mediaType, ext string, ok bool) {
+	switch {
+	case len(data) > 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n":
+		return "image/png", "png", true
+	case len(data) > 3 && data[0] == 0xff && data[1] == 0xd8:
+		return "image/jpeg", "jpg", true
+	case len(data) > 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
+		return "image/webp", "webp", true
+	}
+	return "", "", false
+}
+
 func coverTypeFor(path string) (mediaType, ext string) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".jpg", ".jpeg":

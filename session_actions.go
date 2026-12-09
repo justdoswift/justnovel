@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo"
 )
 
 // update runs fn on the UI thread with the session locked, then redraws.
@@ -153,6 +157,106 @@ func (s *Session) openSourceLocked() {
 	s.panel.Open(page.String())
 }
 
+// cancelAutoResumeLocked drops a scheduled retry: the run it belonged to is
+// over, or the user took over. The caller holds the lock.
+func (s *Session) cancelAutoResumeLocked() {
+	if s.autoResumeAt.IsZero() {
+		return
+	}
+	s.autoResumeAt = time.Time{}
+	s.autoResumeGen++
+}
+
+// scheduleAutoResumeLocked arranges the next try after a rate limit, and
+// reports whether it did. The caller holds the lock.
+func (s *Session) scheduleAutoResumeLocked(err error) bool {
+	if !isRateLimitError(err) || !s.canResumeLocked() {
+		return false
+	}
+	s.autoResumeAt = time.Now().Add(autoResumeWait)
+	s.autoResumeGen++
+	gen := s.autoResumeGen
+	seconds := int(autoResumeWait.Seconds())
+	s.logfLocked(LogWarn, "站点限流", fmt.Sprintf("%d 秒后自动继续；也可以手动继续", seconds))
+	go s.countDownAutoResume(gen)
+	return true
+}
+
+// countDownAutoResume redraws once a second while the wait runs, then resumes
+// the run if the user has not moved on.
+func (s *Session) countDownAutoResume(gen int) {
+	for {
+		time.Sleep(500 * time.Millisecond)
+
+		s.mu.Lock()
+		if gen != s.autoResumeGen || s.autoResumeAt.IsZero() || s.phase != PhaseFailed {
+			s.mu.Unlock()
+			return
+		}
+		left := time.Until(s.autoResumeAt)
+		if left > 0 {
+			s.mu.Unlock()
+			s.invalidate()
+			continue
+		}
+		s.autoResumeAt = time.Time{}
+		s.autoResumeGen++
+		s.mu.Unlock()
+
+		s.logf(LogInfo, "自动继续", "限流等待结束")
+		s.resumeDownload()
+		return
+	}
+}
+
+// isRateLimitError reports whether a run stopped because the site refused it
+// for a while, rather than because the book or the app is wrong.
+func isRateLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := err.Error()
+	return strings.Contains(text, "限流") || strings.Contains(text, "HTTP 429") || strings.Contains(text, "429")
+}
+
+// CanReadPanelPage reports whether the page the browser shows names a book
+// this app can read: offering the button on the site's home page would only
+// answer with an error.
+func (s *Session) CanReadPanelPage() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.panel == nil || s.phase.Busy() {
+		return false
+	}
+	page := strings.TrimSpace(s.panel.URL())
+	if page == "" || page == "about:blank" {
+		return false
+	}
+	if s.source.CatalogURL(page) != nil {
+		return true
+	}
+	_, ok := s.adoptForAddressLocked(page)
+	return ok
+}
+
+// ReadPanelPage reads the book whose page the browser is showing. The user
+// reached it by hand — searched on the site, opened the book, opened its
+// full catalog — so that page is the answer, and reading it must not depend
+// on the address field still naming the book.
+func (s *Session) ReadPanelPage() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.panel == nil || s.phase.Busy() {
+		return
+	}
+	page := strings.TrimSpace(s.panel.URL())
+	if page == "" || page == "about:blank" {
+		return
+	}
+	s.input = page
+	s.openSourceLocked()
+}
+
 // adoptForAddressLocked finds the site an address belongs to, when it is not
 // the current one. The caller holds the lock.
 func (s *Session) adoptForAddressLocked(text string) (Source, bool) {
@@ -218,6 +322,10 @@ func (s *Session) readCatalogLocked(op uint64) {
 
 		crawler := NewCrawler(source, agent, page.String(), cookies, panel.LoadHTML)
 		catalog, err := crawler.FetchCatalog(ctx, page.String(), html)
+		if err == nil {
+			// The cover is worth having but never worth failing for.
+			s.fetchCover(ctx, source, panel, &catalog)
+		}
 		if err != nil {
 			s.update(func() {
 				if s.operationCurrentLocked(op) && s.phase == PhaseParsing {
@@ -242,6 +350,30 @@ func (s *Session) readCatalogLocked(op uint64) {
 	}()
 }
 
+// fetchCover reads the book's cover through the browser's session. A cover
+// the site does not serve leaves the book without one, as before.
+func (s *Session) fetchCover(ctx context.Context, source Source, panel Panel, catalog *BookCatalog) {
+	base, err := url.Parse(catalog.SourceURL)
+	if err != nil {
+		return
+	}
+	cover := AdapterFor(source.Kind).CoverURL(base)
+	if cover == nil {
+		return
+	}
+	data, err := panel.FetchBytes(ctx, cover.String())
+	if err != nil {
+		return
+	}
+	mediaType, ext, ok := sniffCover(data)
+	if !ok {
+		return
+	}
+	catalog.CoverImage = data
+	catalog.CoverType = mediaType
+	catalog.CoverExt = ext
+}
+
 // catalogFailedLocked reports a catalog that could not be read. The caller
 // holds the lock.
 func (s *Session) catalogFailedLocked(err error) {
@@ -258,7 +390,7 @@ func (s *Session) catalogFailedLocked(err error) {
 // freshly parsed catalog. The caller holds the lock.
 func (s *Session) keepEditableMetadataLocked(parsed BookCatalog) {
 	if s.catalog != nil {
-		if s.catalog.Author != "Unknown" && s.catalog.Author != "" {
+		if namesAuthor(s.catalog.Author) {
 			parsed.Author = s.catalog.Author
 		}
 		parsed.BodyFont = s.catalog.BodyFont
@@ -313,11 +445,28 @@ func (s *Session) search() {
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("正在 %s 搜索「%s」…", s.source.Name, query), "")
 
 	source := s.source
+	panel := s.panel
 	s.mu.Unlock()
 
 	go func() {
 		defer cancel()
-		hits, blocked, err := searchDirectly(ctx, source, query)
+		// Search with the panel's own session: once a human has passed the
+		// site's check there, its cookie is what proves it, and the search
+		// stops asking for the check again. Reading the cookie store blocks,
+		// so it happens here, off the UI thread, like the download's reads.
+		var session *SiteSession
+		if panel != nil {
+			if cookies := panel.Cookies(); len(cookies) > 0 {
+				session = &SiteSession{Cookies: cookies, Agent: panel.Agent()}
+			}
+		}
+		watch := func(host string, cookies []*http.Cookie) {
+			// The site set a cookie on this answer (a passed check, a
+			// session): keep it with the rest of the site's cookies so the
+			// next request travels with it.
+			s.keepCookies(host, cookies)
+		}
+		hits, blocked, err := searchDirectlyWith(ctx, source, query, session, watch)
 		s.update(func() {
 			if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
 				return // cancelled, or replaced by a newer search
@@ -337,6 +486,38 @@ func (s *Session) search() {
 			}
 		})
 	}()
+}
+
+// keepCookies stores the cookies a site set on a search answer, so the check
+// a human passed in the panel, or a session the site renewed, travels with
+// every later request instead of being asked for again.
+func (s *Session) keepCookies(host string, cookies []*http.Cookie) {
+	if len(cookies) == 0 {
+		return
+	}
+	for _, c := range cookies {
+		if c.Name == "" {
+			continue
+		}
+		domain := c.Domain
+		if domain == "" {
+			domain = host
+		}
+		entry := mygo.Cookie{
+			Name:     c.Name,
+			Value:    c.Value,
+			Domain:   domain,
+			Path:     c.Path,
+			Secure:   c.Secure,
+			HTTPOnly: c.HttpOnly,
+		}
+		if !c.Expires.IsZero() {
+			entry.Expires = c.Expires
+		}
+		// A failed write is not worth failing the search over: the next
+		// search simply asks the browser again.
+		_ = mygo.Cookies.Set(entry)
+	}
 }
 
 // searchTimeout bounds one search, so a site that never answers cannot leave
@@ -530,6 +711,7 @@ func (s *Session) launchDownloadLocked() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.downloadCancel = cancel
 	s.stopping.Store(false)
+	s.cancelAutoResumeLocked()
 	s.startedAt = time.Now()
 	s.startCount = len(job.Done)
 	s.setPhaseLocked(PhaseDownloading, "", "")

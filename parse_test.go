@@ -211,3 +211,90 @@ func TestCatalogURLNormalization(t *testing.T) {
 		t.Errorf("69shuba chapter page normalized to %v, want the catalog", got)
 	}
 }
+
+func TestShuba69RealCatalogNamesTheAuthor(t *testing.T) {
+	// The live catalog page dropped both `og:novel:author` and the
+	// `作者：` line; the author is only in its inline `bookinfo` script.
+	// Every book came out as "Unknown" until this was read.
+	raw, err := os.ReadFile("testdata/shuba69-real-catalog.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := mustURL(t, "https://www.69shuba.com/book/51289/")
+	catalog, err := shuba69Adapter{}.ParseCatalog(decodePage(raw), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if catalog.Title != "仙人消失之后" {
+		t.Errorf("title = %q, want 仙人消失之后", catalog.Title)
+	}
+	if catalog.Author != "风行水云间" {
+		t.Errorf("author = %q, want 风行水云间", catalog.Author)
+	}
+	if len(catalog.Chapters) == 0 {
+		t.Fatal("no chapters")
+	}
+	if catalog.Chapters[0].URL != "https://www.69shuba.com/txt/51289/33517130" {
+		t.Errorf("first chapter = %q", catalog.Chapters[0].URL)
+	}
+}
+
+func TestAnUnnamedAuthorIsTheAppNotUnknown(t *testing.T) {
+	if got := orUnknown(""); got != unnamedAuthor {
+		t.Errorf("orUnknown(\"\") = %q, want %q", got, unnamedAuthor)
+	}
+	if namesAuthor("") || namesAuthor("Unknown") || namesAuthor(unnamedAuthor) {
+		t.Error("a placeholder counts as a name")
+	}
+	if !namesAuthor("滚开") {
+		t.Error("a real name does not count")
+	}
+}
+
+func TestCoverAddressesNameTheBook(t *testing.T) {
+	cases := []struct {
+		kind SourceKind
+		page string
+		want string
+	}{
+		{SourceShuba69, "https://www.69shuba.com/book/51289/", "https://cdn.cdnshu.com/files/article/image/51/51289/51289s.jpg"},
+		{SourceShuba69, "https://www.69shuba.com/txt/51289/33517130", "https://cdn.cdnshu.com/files/article/image/51/51289/51289s.jpg"},
+		{SourcePiaotian, "https://www.piaotia.com/bookinfo/8/8502.html", "https://www.piaotia.com/files/article/image/8/8502/8502s.jpg"},
+		{SourceSto9, "https://sto9.com/book/13564/index.html", "https://sto9.com/files/article/image/13/13564/13564s.jpg"},
+	}
+	for _, c := range cases {
+		got := AdapterFor(c.kind).CoverURL(mustURL(t, c.page))
+		if got == nil || got.String() != c.want {
+			t.Errorf("%v cover(%s) = %v, want %s", c.kind, c.page, got, c.want)
+		}
+	}
+	for _, page := range []string{"https://www.69shuba.com/", "https://www.piaotia.com/", "https://sto9.com/"} {
+		kind := SourceShuba69
+		if strings.Contains(page, "piaotia") {
+			kind = SourcePiaotian
+		} else if strings.Contains(page, "sto9") {
+			kind = SourceSto9
+		}
+		if got := AdapterFor(kind).CoverURL(mustURL(t, page)); got != nil {
+			t.Errorf("cover invented for %s: %v", page, got)
+		}
+	}
+}
+
+func TestCoverBytesAreNamedNotTrusted(t *testing.T) {
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 4)...)
+	if mediaType, ext, ok := sniffCover(png); !ok || mediaType != "image/png" || ext != "png" {
+		t.Errorf("png = %q/%q/%v", mediaType, ext, ok)
+	}
+	jpeg := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10}
+	if mediaType, ext, ok := sniffCover(jpeg); !ok || mediaType != "image/jpeg" || ext != "jpg" {
+		t.Errorf("jpeg = %q/%q/%v", mediaType, ext, ok)
+	}
+	webp := append([]byte("RIFF\x00\x00\x00\x00WEBP"), make([]byte, 4)...)
+	if mediaType, ext, ok := sniffCover(webp); !ok || mediaType != "image/webp" || ext != "webp" {
+		t.Errorf("webp = %q/%q/%v", mediaType, ext, ok)
+	}
+	if _, _, ok := sniffCover([]byte("<html>not an image</html>")); ok {
+		t.Error("an HTML page counts as a cover")
+	}
+}

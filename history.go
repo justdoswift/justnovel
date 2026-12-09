@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -105,6 +106,68 @@ func (h *History) loadLocked() {
 	}
 	_ = h.persistIndexLocked()
 	_ = os.Rename(legacy, legacy+".bak")
+}
+
+// Meta reads one record's details without its chapters. A sheet showing the
+// title, the dates and the cover has no use for megabytes of prose, and
+// decoding them on every frame made a long book's history stutter.
+//
+// The reader stops at the chapters' key instead of parsing past them: the
+// record is written with the chapters last, so the details are the first few
+// hundred bytes of the file.
+func (h *History) Meta(id string) (HistoryRecord, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	file, err := os.Open(h.bookFile(id))
+	if err != nil {
+		return HistoryRecord{}, false
+	}
+	defer file.Close()
+
+	decoder := json.NewDecoder(bufio.NewReader(file))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return HistoryRecord{}, false
+	}
+	var record HistoryRecord
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		name, _ := key.(string)
+		if name == "chapters" {
+			break
+		}
+		var target any
+		switch name {
+		case "id":
+			target = &record.ID
+		case "createdAt":
+			target = &record.CreatedAt
+		case "updatedAt":
+			target = &record.UpdatedAt
+		case "lastExportedAt":
+			target = &record.LastExported
+		case "lastExportFileName":
+			target = &record.ExportName
+		case "title":
+			target = &record.Title
+		case "author":
+			target = &record.Author
+		case "sourceURL":
+			target = &record.SourceURL
+		case "totalChapters":
+			target = &record.TotalChapters
+		case "settings":
+			target = &record.Settings
+		default:
+			target = new(json.RawMessage)
+		}
+		if err := decoder.Decode(target); err != nil {
+			break
+		}
+	}
+	return record, true
 }
 
 // List returns the summaries, the most recently updated first.

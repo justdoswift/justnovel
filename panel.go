@@ -39,6 +39,9 @@ type Panel interface {
 	Agent() string
 	// LoadHTML fetches a page through the browser, for the crawler's fallback.
 	LoadHTML(ctx context.Context, page string) (string, error)
+	// FetchBytes reads a file (a cover) through the browser's session, so a
+	// site that asked for a human serves it too.
+	FetchBytes(ctx context.Context, page string) ([]byte, error)
 	// State is what the view reads of the panel.
 	State() PanelState
 	// WebView is the native view the window places, nil when there is none.

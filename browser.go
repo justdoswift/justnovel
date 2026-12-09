@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
@@ -76,8 +77,33 @@ func newBrowserPanel(win *mygo.Window, view *mygo.WebView, source Source) *brows
 		query := p.pendingQuery
 		p.pendingQuery = ""
 		p.mu.Unlock()
-		if !loading || manual {
+		if !loading {
 			return
+		}
+		// A challenge page also finishes loading. It is not the page the
+		// operation asked for, so do not settle on it: ask for a human and
+		// wait for the reload that validation triggers. Once the visitor has
+		// passed, the site reloads this address with its cookie and the
+		// second finish arrives carrying the real page; the challenge check
+		// is what separates the two. Settling on the first finish cleared
+		// `loading`, so the reload's finish was dropped as a stray and the
+		// search waited for a page that had already arrived.
+		if html := p.eval("document.documentElement.outerHTML"); looksLikeChallengePage(html) {
+			// Keep a pending form search queued: the reload that validation
+			// triggers is the page the form has to be submitted from.
+			if query != "" {
+				p.mu.Lock()
+				p.pendingQuery = query
+				p.mu.Unlock()
+			}
+			p.markManualVerification()
+			return
+		} else if manual {
+			// The challenge is gone: this finish is the page the operation
+			// asked for, so the manual flag comes down and it settles below.
+			p.mu.Lock()
+			p.manual = false
+			p.mu.Unlock()
 		}
 		p.set("页面已加载。", false)
 
@@ -440,6 +466,47 @@ func (p *browserPanel) LoadHTML(ctx context.Context, page string) (string, error
 	}
 
 	return "", SessionError{"浏览器会话仍停留在 Cloudflare 挑战页。请先在浏览器面板完成验证后重试。"}
+}
+
+// FetchBytes reads a file through the page's own fetch, the way a cover is
+// read: the session the user got past the site's check answers it, and the
+// bytes never touch the app's own network stack.
+func (p *browserPanel) FetchBytes(ctx context.Context, page string) ([]byte, error) {
+	if p.view == nil {
+		return nil, DownloadError{"浏览器会话不可用。"}
+	}
+	script := fmt.Sprintf(`(async () => {
+		try {
+			const response = await fetch(%q, {credentials: 'include', redirect: 'follow'});
+			const buffer = new Uint8Array(await response.arrayBuffer());
+			let text = '';
+			for (let i = 0; i < buffer.length; i += 8192) {
+				text += String.fromCharCode.apply(null, buffer.subarray(i, i + 8192));
+			}
+			return {status: response.status, data: btoa(text)};
+		} catch (error) {
+			return {status: 0, data: '', error: String(error)};
+		}
+	})()`, page)
+
+	value, err := p.view.Page().EvalContext(ctx, script)
+	if err != nil {
+		return nil, DownloadError{"读取封面失败：" + err.Error()}
+	}
+	result, ok := value.(map[string]any)
+	if !ok {
+		return nil, DownloadError{"读取封面失败。"}
+	}
+	status, _ := result["status"].(float64)
+	data, _ := result["data"].(string)
+	if status < 200 || status >= 300 || data == "" {
+		return nil, DownloadError{fmt.Sprintf("读取封面失败（HTTP %.0f）。", status)}
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil || len(raw) == 0 {
+		return nil, DownloadError{"读取封面失败：图片数据无效。"}
+	}
+	return raw, nil
 }
 
 // fetchInPage reads a page with the browser's own fetch, so the request

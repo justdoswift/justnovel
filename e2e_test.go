@@ -3,6 +3,8 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
+	"sync/atomic"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -282,4 +284,209 @@ func waitFor(t *testing.T, done func() bool, timeout ...time.Duration) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatal("the condition did not hold in time")
+}
+
+// A book reached by hand in the browser — search on the site, open the book,
+// open its full catalog — is read from the page the panel shows. Before this
+// the only way in was the address field, so the panel could sit on the right
+// book with nothing to click.
+func TestReadPanelPageReadsTheBookTheBrowserShows(t *testing.T) {
+	server := newFakeSite(t, 4)
+	defer server.Close()
+	useTempDownloads(t)
+
+	source := fakeSource(server)
+	history := NewHistory(filepath.Join(t.TempDir(), "history"))
+	page := &fakePage{}
+	panel := newFakePanel(page, source)
+	session := NewSession(nil, panel, history, source)
+
+	// The browser is on the book's catalog page, and the address field is
+	// empty: the user never typed this address.
+	page.setHTML(server.catalogHTML())
+	page.setURL(server.URL + "/book/90028/")
+	if *session.Input() != "" {
+		t.Fatalf("input = %q, want empty", *session.Input())
+	}
+
+	session.ReadPanelPage()
+	if session.Phase() != PhaseParsing {
+		t.Fatalf("phase = %v, want parsing", session.Phase())
+	}
+	page.finishLoad()
+	waitFor(t, func() bool { return session.Phase() == PhaseCatalogReady })
+
+	catalog := session.Catalog()
+	if catalog == nil || len(catalog.Chapters) != 4 {
+		t.Fatalf("catalog = %+v, want 4 chapters", catalog)
+	}
+}
+
+// The book's cover comes from the site, through the browser's session, so a
+// downloaded book has one without the user picking a file.
+func TestCatalogTakesItsCoverFromTheSite(t *testing.T) {
+	server := newFakeSite(t, 2)
+	defer server.Close()
+	useTempDownloads(t)
+
+	source := fakeSource(server)
+	history := NewHistory(filepath.Join(t.TempDir(), "history"))
+	page := &fakePage{}
+	panel := newFakePanel(page, source)
+	session := NewSession(nil, panel, history, source)
+
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 8)...)
+	page.cover = png
+	page.setHTML(server.catalogHTML())
+
+	session.pickHit(SearchHit{Title: "极道天魔", URL: server.URL + "/book/90028/"})
+	page.finishLoad()
+	waitFor(t, func() bool { return session.Phase() == PhaseCatalogReady })
+
+	catalog := session.Catalog()
+	if catalog == nil || len(catalog.CoverImage) == 0 {
+		t.Fatal("the catalog has no cover")
+	}
+	if catalog.CoverType != "image/png" || catalog.CoverExt != "png" {
+		t.Errorf("cover type = %q/%q, want image/png/png", catalog.CoverType, catalog.CoverExt)
+	}
+}
+
+// A rate limit is a wait, not a dead end: the run schedules its own retry and
+// says how long it is, while the manual continue stays available.
+func TestARateLimitedRunSchedulesItsOwnRetry(t *testing.T) {
+	server := newFakeSite(t, 3)
+	defer server.Close()
+	useTempDownloads(t)
+
+	source := fakeSource(server)
+	history := NewHistory(filepath.Join(t.TempDir(), "history"))
+	page := &fakePage{}
+	panel := newFakePanel(page, source)
+	session := NewSession(nil, panel, history, source)
+
+	page.setHTML(server.catalogHTML())
+	page.setURL(server.URL + "/book/90028/")
+	session.ReadPanelPage()
+	page.finishLoad()
+	waitFor(t, func() bool { return session.Phase() == PhaseCatalogReady })
+
+	catalog := *session.Catalog()
+	session.failDownload(errors.New("站点持续限流（HTTP 429），已等待 45 秒。"), nil, 0, TransportSession, catalog, "")
+
+	if session.Phase() != PhaseFailed {
+		t.Fatalf("phase = %v, want failed", session.Phase())
+	}
+	if left := session.AutoResumeLeft(); left <= 0 || left > int(autoResumeWait.Seconds()) {
+		t.Fatalf("auto resume in %d s, want 1..%d", left, int(autoResumeWait.Seconds()))
+	}
+	if !session.CanResume() {
+		t.Error("the manual continue is gone while the retry is scheduled")
+	}
+
+	// An ordinary failure is not retried by itself: the user has to look.
+	session.failDownload(errors.New("第 3 章《夜路》加载失败：HTTP 404"), nil, 2, TransportSession, catalog, "")
+	if left := session.AutoResumeLeft(); left != 0 {
+		t.Errorf("auto resume in %d s after an ordinary failure", left)
+	}
+}
+
+// Two chapters are read at once, and the book is still written in the
+// catalog's order when the later one finishes first.
+func TestChaptersArriveInOrderWithTwoWorkers(t *testing.T) {
+	var inFlight, peak atomic.Int64
+	mux := http.NewServeMux()
+	chapters := 6
+	mux.HandleFunc("/book/90028/", func(w http.ResponseWriter, r *http.Request) {
+		var b strings.Builder
+		b.WriteString(`<html><head><meta property="og:novel:book_name" content="极道天魔"/></head><body><ul>`)
+		for i := 1; i <= chapters; i++ {
+			b.WriteString(`<li><a href="` + chapterPath(i) + `">第` + itoa(i) + `章 夜路</a></li>`)
+		}
+		b.WriteString(`</ul></body></html>`)
+		io.WriteString(w, b.String())
+	})
+	for i := 1; i <= chapters; i++ {
+		i := i
+		mux.HandleFunc(chapterPath(i), func(w http.ResponseWriter, r *http.Request) {
+			now := inFlight.Add(1)
+			for {
+				old := peak.Load()
+				if now <= old || peak.CompareAndSwap(old, now) {
+					break
+				}
+			}
+			defer inFlight.Add(-1)
+			// The first chapter is the slow one, so the others finish first.
+			if i == 1 {
+				time.Sleep(120 * time.Millisecond)
+			} else {
+				time.Sleep(20 * time.Millisecond)
+			}
+			io.WriteString(w, chapterHTMLFor(i))
+		})
+	}
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	useTempDownloads(t)
+
+	source := fakeSource(&fakeSite{Server: server, chapters: chapters})
+	history := NewHistory(filepath.Join(t.TempDir(), "history"))
+	page := &fakePage{}
+	panel := newFakePanel(page, source)
+	session := NewSession(nil, panel, history, source)
+
+	page.setHTML(`<html><head><meta property="og:novel:book_name" content="极道天魔"/></head><body><ul>` +
+		`<li><a href="/txt/90028/1">第1章</a></li><li><a href="/txt/90028/2">第2章</a></li>` +
+		`<li><a href="/txt/90028/3">第3章</a></li><li><a href="/txt/90028/4">第4章</a></li>` +
+		`<li><a href="/txt/90028/5">第5章</a></li><li><a href="/txt/90028/6">第6章</a></li></ul></body></html>`)
+	page.setURL(server.URL + "/book/90028/")
+	session.ReadPanelPage()
+	page.finishLoad()
+	waitFor(t, func() bool { return session.Phase() == PhaseCatalogReady })
+
+	session.startDownload()
+	waitFor(t, func() bool { return session.Phase() == PhaseFinished })
+
+	got := session.Chapters()
+	if len(got) != chapters {
+		t.Fatalf("%d chapters, want %d", len(got), chapters)
+	}
+	for i, chapter := range got {
+		if chapter.Order != i+1 {
+			t.Fatalf("chapter %d has order %d: out of order", i, chapter.Order)
+		}
+	}
+	if peak.Load() < 2 {
+		t.Errorf("peak in-flight requests = %d, want two chapters at once", peak.Load())
+	}
+}
+
+// The history sheet shows a record's details without decoding its chapters:
+// a 3000-chapter book used to be parsed on every frame.
+func TestHistoryMetaSkipsTheChapters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "history")
+	h := NewHistory(dir)
+	chapters := make([]Chapter, 500)
+	for i := range chapters {
+		chapters[i] = Chapter{Title: "第" + itoa(i+1) + "章", Order: i + 1, PlainText: "正文"}
+	}
+	id, err := h.Save(HistoryRecord{
+		Title: "大书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/",
+		TotalChapters: 500, Chapters: chapters,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	meta, ok := h.Meta(id)
+	if !ok {
+		t.Fatal("no record")
+	}
+	if meta.Title != "大书" || meta.Author != "作者" || meta.TotalChapters != 500 {
+		t.Errorf("meta = %+v", meta)
+	}
+	if len(meta.Chapters) != 0 {
+		t.Errorf("meta carries %d chapters, want none", len(meta.Chapters))
+	}
 }

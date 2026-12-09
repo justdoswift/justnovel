@@ -19,6 +19,7 @@ type fakePage struct {
 	loaded  func()
 	manual  func()
 	queries []string
+	cover   []byte
 }
 
 // fakePanel is a browserPanel whose page is scripted.
@@ -89,6 +90,14 @@ func (p *fakePanel) Agent() string { return "JustNovel test" }
 
 // Cookies is empty: the scripted page needs no session.
 func (p *fakePanel) Cookies() []*http.Cookie { return nil }
+
+// FetchBytes serves the file a test scripted, or nothing.
+func (p *fakePanel) FetchBytes(ctx context.Context, page string) ([]byte, error) {
+	if p.page.cover == nil {
+		return nil, DownloadError{"no cover"}
+	}
+	return p.page.cover, nil
+}
 
 // LoadHTML is the crawler's browser fallback, which the scripted page serves.
 func (p *fakePanel) LoadHTML(ctx context.Context, page string) (string, error) {

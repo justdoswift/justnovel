@@ -36,6 +36,11 @@ const maxLogLines = 400
 // shortDuration formats a duration the way the log's column does: the
 // window speaks Chinese, so the units do too.
 func shortDuration(d time.Duration) string {
+	// A chapter is a second or two; seconds rounded to one digit hid whether
+	// the pace was improving, so a fast step is given in milliseconds.
+	if d < 10*time.Second {
+		return fmt.Sprintf("%d ms", d.Milliseconds())
+	}
 	if d < time.Minute {
 		return fmt.Sprintf("%d 秒", int(d.Seconds()+0.5))
 	}

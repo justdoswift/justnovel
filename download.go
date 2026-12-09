@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,7 +33,7 @@ const (
 
 // runDownload is the download loop. It owns no UI state: it reports through
 // update, and every decision it makes is about the job it was handed.
-func (s *Session) runDownload(ctx context.Context, job Job, crawler *Crawler) {
+func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 	total := job.Total()
 	done := slices.Clone(job.Done)
 	recordID := job.RecordID
@@ -47,80 +49,155 @@ func (s *Session) runDownload(ctx context.Context, job Job, crawler *Crawler) {
 		sinceCheckpoint = 0
 	}
 
-	for i := job.Start; i < total; i++ {
-		if s.stopped() {
-			return
-		}
-		chapter := job.Catalog.Chapters[i]
-		chapterStart := time.Now()
-		s.reportProgress(done, total, chapter, transport)
+	pacer := NewPacer(job.Source.ChapterDelayMin, job.Source.ChapterDelayMax)
+	// One web view serves every fallback, so the workers take turns there.
+	var gate sync.Mutex
+	loader := func(ctx context.Context, page string) (string, error) {
+		gate.Lock()
+		defer gate.Unlock()
+		return s.panel.LoadHTML(ctx, page)
+	}
 
-		content, used, err := crawler.FetchChapter(ctx, chapter, func(t Transport) {
-			transport = t
-			if t == TransportBrowser {
-				s.update(func() {
-					if s.stopping.Load() {
-						return
+	workers := downloadWorkers
+	if total-job.Start < workers*2 {
+		workers = 1
+	}
+	var completed atomic.Int64
+	completed.Store(int64(len(done)))
+	var halt atomic.Bool
+
+	work := make(chan int)
+	results := make(chan chapterResult, workers)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// One crawler per worker: it remembers a run of browser fallbacks.
+			crawler := NewCrawler(job.Source, s.panel.Agent(), job.Catalog.SourceURL, s.panel.Cookies(), loader)
+			for index := range work {
+				if ctx.Err() != nil || halt.Load() {
+					return
+				}
+				if err := pacer.Wait(ctx); err != nil {
+					return
+				}
+				chapter := job.Catalog.Chapters[index]
+				started := time.Now()
+				s.reportCurrent(int(completed.Load()), total, chapter, TransportSession)
+
+				used := TransportSession
+				content, used, err := crawler.FetchChapter(ctx, chapter, func(t Transport) {
+					used = t
+					if t == TransportBrowser {
+						s.update(func() {
+							if s.stopping.Load() {
+								return
+							}
+							s.logfLocked(LogFallback, "切换到浏览器抓取", fmt.Sprintf("%03d  %s", chapter.Order, chapter.Title))
+						})
 					}
-					s.logfLocked(LogFallback, "切换到浏览器抓取", fmt.Sprintf("%03d  %s", chapter.Order, chapter.Title))
+					s.reportCurrent(int(completed.Load()), total, chapter, t)
 				})
-			}
-			s.reportProgress(done, total, chapter, t)
-		})
-		if err != nil {
-			if ctx.Err() != nil {
-				if s.stopped() {
+				took := time.Since(started)
+				if err != nil {
+					pacer.Throttled()
+				} else {
+					pacer.Settled()
+				}
+				select {
+				case results <- chapterResult{index: index, chapter: chapter, content: content, transport: used, took: took, err: err}:
+				case <-ctx.Done():
 					return
 				}
-				s.pause(done, i, transport, job.Catalog, recordID)
-				return
-			}
-			s.failDownload(err, done, i, transport, job.Catalog, recordID)
-			return
-		}
-		if s.stopped() {
-			return
-		}
-
-		transport = used
-		done = append(done, content)
-		sinceCheckpoint++
-
-		if sinceCheckpoint >= checkpointEvery || time.Since(lastCheckpoint) >= checkpointInterval || len(done) == total {
-			checkpoint()
-		}
-
-		completed := len(done)
-		took := time.Since(chapterStart)
-		s.update(func() {
-			if s.stopping.Load() || s.phase != PhaseDownloading {
-				return
-			}
-			s.chapters = slices.Clone(done)
-			s.next = i + 1
-			s.recordID = recordID
-			s.logChapterLocked(chapter.Order, chapter.Title, transport, took)
-			s.progress = &Progress{
-				Completed: completed, Total: total,
-				CurrentTitle: chapter.Title, CurrentIndex: chapter.Order,
-				Transport: transport,
-				LastTitle: chapter.Title, LastIndex: chapter.Order, HasLast: true,
-			}
-		})
-
-		if i+1 < total {
-			if err := crawler.WaitBetweenChapters(ctx); err != nil {
-				if s.stopped() {
+				if err != nil {
 					return
 				}
-				s.pause(done, i+1, transport, job.Catalog, recordID)
+			}
+		}()
+	}
+
+	go func() {
+		defer close(work)
+		for i := job.Start; i < total; i++ {
+			select {
+			case work <- i:
+			case <-ctx.Done():
 				return
 			}
+		}
+	}()
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	// The results come back in whatever order the workers finish; the book is
+	// written in the catalog's order, so chapters are appended only when
+	// everything before them is in hand.
+	pending := make(map[int]chapterResult, workers)
+	next := job.Start
+	var failure error
+	for result := range results {
+		if result.err != nil && failure == nil {
+			failure = result.err
+			halt.Store(true)
+		}
+		pending[result.index] = result
+		for {
+			ready, ok := pending[next]
+			if !ok {
+				break
+			}
+			delete(pending, next)
+			if ready.err != nil {
+				break
+			}
+			next++
+			done = append(done, ready.content)
+			transport = ready.transport
+			sinceCheckpoint++
+			completed.Store(int64(len(done)))
+
+			if sinceCheckpoint >= checkpointEvery || time.Since(lastCheckpoint) >= checkpointInterval || len(done) == total {
+				checkpoint()
+			}
+
+			chapter := ready.chapter
+			took := ready.took
+			used := ready.transport
+			completedNow := len(done)
+			s.update(func() {
+				if s.stopping.Load() || s.phase != PhaseDownloading {
+					return
+				}
+				s.chapters = slices.Clone(done)
+				s.next = next
+				s.recordID = recordID
+				s.logChapterLocked(chapter.Order, chapter.Title, used, took)
+				s.progress = &Progress{
+					Completed: completedNow, Total: total,
+					CurrentTitle: chapter.Title, CurrentIndex: chapter.Order,
+					Transport: used,
+					LastTitle: chapter.Title, LastIndex: chapter.Order, HasLast: true,
+				}
+			})
+		}
+		if failure != nil {
+			break
 		}
 	}
 
 	checkpoint()
 	if s.stopped() {
+		return
+	}
+	if failure != nil {
+		s.failDownload(failure, done, next, transport, job.Catalog, recordID)
+		return
+	}
+	if ctx.Err() != nil {
+		s.pause(done, next, transport, job.Catalog, recordID)
 		return
 	}
 
@@ -157,9 +234,25 @@ func (s *Session) runDownload(ctx context.Context, job Job, crawler *Crawler) {
 	s.beginExport(job.Catalog.Settings(), slices.Clone(done), recordID, false)
 }
 
-// reportProgress publishes the chapter in flight.
-func (s *Session) reportProgress(done []Chapter, total int, chapter ChapterRef, transport Transport) {
-	completed := len(done)
+// downloadWorkers is how many chapters a run reads at once. The pacer still
+// starts one request at a time, a gap apart, so the site sees the same rhythm
+// it would from a single reader; the workers only overlap the wait with
+// reading the answer.
+const downloadWorkers = 2
+
+// chapterResult is one finished fetch, as a worker hands it back.
+type chapterResult struct {
+	index     int
+	chapter   ChapterRef
+	content   Chapter
+	transport Transport
+	took      time.Duration
+	err       error
+}
+
+// reportCurrent publishes the chapter in flight. The completed count comes
+// from the collector, so a worker never reads the run's chapters itself.
+func (s *Session) reportCurrent(completed int, total int, chapter ChapterRef, transport Transport) {
 	s.update(func() {
 		if s.stopping.Load() {
 			return
@@ -168,7 +261,6 @@ func (s *Session) reportProgress(done []Chapter, total int, chapter ChapterRef, 
 			Completed: completed, Total: total,
 			CurrentTitle: chapter.Title, CurrentIndex: chapter.Order,
 			Transport: transport,
-			LastTitle: lastTitle(done), LastIndex: lastOrder(done), HasLast: len(done) > 0,
 		}
 	})
 }
@@ -219,6 +311,11 @@ func (s *Session) failDownload(err error, done []Chapter, next int, transport Tr
 			LastTitle: lastTitle(done), LastIndex: lastOrder(done), HasLast: len(done) > 0,
 		}
 		s.setPhaseLocked(PhaseFailed, "下载中断。", err.Error())
+		// A failure replaces any retry the previous one scheduled: only the
+		// newest reason decides whether the run waits by itself.
+		s.cancelAutoResumeLocked()
+		if s.scheduleAutoResumeLocked(err) {
+			s.message = "站点限流，稍后自动继续。"
+		}
 	})
 }
-

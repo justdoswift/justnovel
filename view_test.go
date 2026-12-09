@@ -616,3 +616,195 @@ func TestMinimumWindowKeepsPrimaryControlsVisible(t *testing.T) {
 		}
 	}
 }
+
+// The browser panel carries one button, and it reads the page the user
+// reached: the book they found by hand must not need the address field.
+func TestBrowserPanelReadsThePageItShows(t *testing.T) {
+	a := testApp(t)
+	*a.session.Input() = "https://www.69shuba.com/book/90028/"
+	a.session.catalog = &BookCatalog{
+		Title:     "苟在武道世界成圣",
+		Author:    "南山南",
+		SourceURL: "https://www.69shuba.com/book/90028/",
+		Chapters:  sampleRefs(3),
+	}
+	a.session.setPhase(PhaseCatalogReady, "目录已就绪，共 3 章。", "")
+	a.showBrowser = true
+	panel := a.panel.(*fakePanel)
+	panel.mu.Lock()
+	panel.loaded = true
+	panel.title = "苟在武道世界成圣最新章节列表"
+	panel.mu.Unlock()
+	panel.page.setURL("https://www.69shuba.com/book/90028/")
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if !tt.HasText("读取这个目录") {
+		t.Fatalf("no read button; texts: %q", tt.Texts())
+	}
+	rect, ok := tt.Find("读取这个目录")
+	if !ok {
+		t.Fatal("the read button has no box")
+	}
+	// The button ends the panel's header row: it is inside the window and on
+	// the right half, not floating over the page.
+	if rect.X < 640 || rect.X+rect.W > 1280 {
+		t.Errorf("button box = %+v, want it on the right of the window", rect)
+	}
+
+	// Pressing it reads the page the panel shows.
+	page := &fakePage{}
+	page.setHTML(`<html><head><meta property="og:novel:book_name" content="新书"/></head><body><ul><li><a href="/txt/90028/1">第一章</a></li></ul></body></html>`)
+	page.setURL("https://www.69shuba.com/book/90028/")
+	panel.page = page
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if a.session.Phase() != PhaseParsing && a.session.Phase() != PhaseCatalogReady {
+		t.Errorf("phase = %v after pressing read, want parsing", a.session.Phase())
+	}
+}
+
+// A rate-limited run says how long until it continues by itself.
+func TestTheRateLimitCountdownIsShown(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title:     "苟在武道世界成圣",
+		Author:    "南山南",
+		SourceURL: "https://www.69shuba.com/book/90028/",
+		Chapters:  sampleRefs(3),
+	}
+	a.session.chapters = sampleChapters(1)
+	a.session.next = 1
+	a.session.setPhase(PhaseFailed, "下载中断。", "站点持续限流（HTTP 429）。")
+	a.session.progress = &Progress{Completed: 1, Total: 3, CurrentTitle: "第二章"}
+	a.session.autoResumeAt = time.Now().Add(27 * time.Second)
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	found := false
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "秒后自动继续") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("no countdown; texts: %q", tt.Texts())
+	}
+}
+
+// The toolbar follows the window's width, not the pane's: at the default
+// 1180pt window the controls keep their names, and only a genuinely narrow
+// window drops them to icons.
+func TestTheToolbarKeepsItsLabelsAtTheDefaultWidth(t *testing.T) {
+	a := testApp(t)
+	if panel, ok := a.panel.(*fakePanel); ok {
+		panel.mu.Lock()
+		panel.loaded = true
+		panel.mu.Unlock()
+	}
+	for _, size := range []struct {
+		w       int
+		compact bool
+	}{{1180, false}, {980, true}} {
+		tt := ui.NewTester(a.view, size.w, 760)
+		tt.Frame()
+		rect, ok := tt.Find("历史")
+		if !ok {
+			t.Fatalf("at %dpt there is no history control", size.w)
+		}
+		// A compact control is its 28pt icon; a labelled one is wider.
+		if got := rect.W < 40; got != size.compact {
+			t.Errorf("at %dpt the history control is %vpt wide, compact = %v, want %v",
+				size.w, rect.W, got, size.compact)
+		}
+	}
+}
+
+// While a request waits out a rate limit, the window counts it down instead
+// of showing a spinner that looks stuck.
+func TestARateLimitWaitIsCountedDown(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title: "苟在武道世界成圣", Author: "南山南",
+		SourceURL: "https://www.69shuba.com/book/90028/", Chapters: sampleRefs(3),
+	}
+	a.session.setPhase(PhaseDownloading, "", "")
+	a.session.progress = &Progress{Completed: 0, Total: 3, CurrentTitle: "第一章"}
+	a.session.noteWait(8 * time.Second)
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	found := false
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "秒后重试") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("no wait countdown; texts: %q", tt.Texts())
+	}
+}
+
+// The history sheet is as tall as what it holds: three records used to leave
+// a field of white under the details.
+func TestTheHistorySheetFitsItsContent(t *testing.T) {
+	a := testApp(t)
+	for i := 0; i < 3; i++ {
+		id := "r" + itoa(i)
+		a.historyList = append(a.historyList, HistorySummary{
+			ID: id, Title: "第" + itoa(i) + "本", Author: "作者",
+			SourceURL: "https://www.69shuba.com/book/1/", TotalChapters: 10, Downloaded: 10,
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		})
+	}
+	a.selectedID = "r0"
+	a.showHistory = true
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	message, ok := tt.Find("此记录保存了完整下载内容，你可以直接再次导出文件。")
+	if !ok {
+		t.Fatalf("no detail message; texts: %q", tt.Texts())
+	}
+	footer, ok := tt.Find("关闭")
+	if !ok {
+		t.Fatal("no close button")
+	}
+	// A divider, its gaps and the footer's own height sit between them; a
+	// stretched sheet leaves hundreds of points instead.
+	if gap := footer.Y - (message.Y + message.H); gap > 80 {
+		t.Errorf("%.0fpt of empty space under the details, want it to fit its content", gap)
+	}
+}
+
+// TestTheHistoryListHasItsOwnSurface checks the record column is a surface
+// rather than white: two records used to leave a white field under them,
+// closed off by a hairline that floated above the footer.
+func TestTheHistoryListHasItsOwnSurface(t *testing.T) {
+	a := testApp(t)
+	for i := 0; i < 2; i++ {
+		a.historyList = append(a.historyList, HistorySummary{
+			ID: "r" + itoa(i), Title: "第" + itoa(i) + "本", Author: "作者",
+			SourceURL: "https://www.69shuba.com/book/1/", TotalChapters: 10, Downloaded: 10,
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		})
+	}
+	a.selectedID = "r0"
+	a.showHistory = true
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	row, ok := tt.Find("第1本")
+	if !ok {
+		t.Fatalf("no history row; texts: %q", tt.Texts())
+	}
+	// Under the last row, still inside the record column.
+	r, g, b, _ := tt.Image().At(int(row.X+10), int(row.Y+row.H+40)).RGBA()
+	for _, c := range [][2]uint32{{r, 0xf2}, {g, 0xf2}, {b, 0xf7}} {
+		if d := int(c[0]>>8) - int(c[1]); d < -2 || d > 2 {
+			t.Fatalf("list surface below the rows = #%02x%02x%02x, want the fill surface", r>>8, g>>8, b>>8)
+		}
+	}
+}

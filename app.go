@@ -39,6 +39,10 @@ type app struct {
 	exportFont   string
 	coverPreview ui.ImageSource
 
+	// The catalog's cover, decoded once per book for the toolbar.
+	bookCover    ui.ImageSource
+	bookCoverKey string
+
 	showHistory    bool
 	historyList    []HistorySummary
 	historyState   ui.ListState
@@ -87,6 +91,26 @@ func (a *app) openExportDialog() {
 	a.refreshCoverPreview()
 }
 
+// catalogCover is the open book's cover, decoded once per book. The site
+// serves it with the catalog, so the window can show the real thing instead
+// of a letter tile.
+func (a *app) catalogCover() ui.ImageSource {
+	catalog := a.session.Catalog()
+	if catalog == nil || len(catalog.CoverImage) == 0 {
+		return nil
+	}
+	key := catalog.SourceURL + "|" + itoa(len(catalog.CoverImage))
+	if key == a.bookCoverKey {
+		return a.bookCover
+	}
+	a.bookCoverKey = key
+	a.bookCover = nil
+	if bitmap, err := ui.DecodeBitmap(catalog.CoverImage); err == nil {
+		a.bookCover = bitmap
+	}
+	return a.bookCover
+}
+
 // refreshCoverPreview decodes the draft's cover once, for the dialog.
 func (a *app) refreshCoverPreview() {
 	a.coverPreview = nil
@@ -111,7 +135,7 @@ func (a *app) confirmExport() {
 	if author := trimParagraph(a.draft.Author); author != "" {
 		a.draft.Author = author
 	} else {
-		a.draft.Author = "Unknown"
+		a.draft.Author = unnamedAuthor
 	}
 	if a.draft.BodyFont == "" {
 		a.draft.BodyFont = FontSystem
@@ -175,7 +199,8 @@ func (a *app) openHistoryRecord(id string) {
 	a.openHistory()
 }
 
-// selectHistory chooses a record and decodes its cover once.
+// selectHistory chooses a record and decodes its cover once. Only the
+// record's details are read: the chapters wait until an export asks for them.
 func (a *app) selectHistory(id string) {
 	a.selectedID = id
 	if id == a.historyCoverID {
@@ -183,13 +208,24 @@ func (a *app) selectHistory(id string) {
 	}
 	a.historyCoverID = id
 	a.historyCover = nil
-	record, ok := a.selectedRecord()
-	if !ok || len(record.Settings.CoverImage) == 0 {
+	meta, ok := a.history.Meta(id)
+	if !ok || len(meta.Settings.CoverImage) == 0 {
 		return
 	}
-	if bitmap, err := ui.DecodeBitmap(record.Settings.CoverImage); err == nil {
+	if bitmap, err := ui.DecodeBitmap(meta.Settings.CoverImage); err == nil {
 		a.historyCover = bitmap
 	}
+}
+
+// selectedSummary is the row the dialog shows, from the index it already
+// read: the sheet draws from this, never from the record's chapters.
+func (a *app) selectedSummary() (HistorySummary, bool) {
+	for _, summary := range a.historyList {
+		if summary.ID == a.selectedID {
+			return summary, true
+		}
+	}
+	return HistorySummary{}, false
 }
 
 // hasRecord reports whether the list holds a record.

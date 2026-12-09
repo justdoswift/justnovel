@@ -45,9 +45,50 @@ func (shuba69Adapter) ParseChapter(html string, page *url.URL) (Chapter, error) 
 func (shuba69Adapter) SupplementURLs(*url.URL) []*url.URL { return nil }
 func (shuba69Adapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
 
+func (shuba69Adapter) CoverURL(base *url.URL) *url.URL {
+	id := shuba69BookID(base)
+	if id == "" {
+		return nil
+	}
+	return coverImageURL("https://cdn.cdnshu.com", id)
+}
+
+// shuba69BookID reads the book number of a catalog (/book/<id>/), a chapter
+// (/txt/<id>/<n>) or a book page (/book/<id>.htm).
+func shuba69BookID(u *url.URL) string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) < 2 || !allDigits(parts[1]) {
+		return ""
+	}
+	switch {
+	case strings.EqualFold(parts[0], "book"):
+		return parts[1]
+	case strings.EqualFold(parts[0], "txt") && len(parts) >= 3 && allDigits(parts[2]):
+		return parts[1]
+	}
+	return ""
+}
+
+// coverImageURL is where each site keeps a book's cover: the same layout on
+// every one of them, under the site's own image host.
+func coverImageURL(host, id string) *url.URL {
+	number, err := strconv.Atoi(id)
+	if err != nil {
+		return nil
+	}
+	bucket := itoa(number / 1000)
+	u, err := url.Parse(host + "/files/article/image/" + bucket + "/" + id + "/" + id + "s.jpg")
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
 func shuba69Title(html string) string {
 	patterns := []string{
 		`<meta[^>]+property=["']og:novel:book_name["'][^>]+content=["']([^"']+)["']`,
+		`articlename\s*:\s*'([^']+)'`,
+		`articlename\s*:\s*"([^"]+)"`,
 		`<h1[^>]*>(.*?)</h1>`,
 		`<title>(.*?)</title>`,
 	}
@@ -65,6 +106,12 @@ func shuba69Title(html string) string {
 func shuba69Author(html string) string {
 	patterns := []string{
 		`<meta[^>]+property=["']og:novel:author["'][^>]+content=["']([^"']+)["']`,
+		// The catalog page names the author only in its inline `bookinfo`
+		// script: no `作者：` text and no og: meta at all.
+		`var\s+bookinfo\s*=\s*\{[^}]*?author\s*:\s*'([^']+)'`,
+		`var\s+bookinfo\s*=\s*\{[^}]*?author\s*:\s*"([^"]+)"`,
+		// The book page (`/book/<id>.htm`) has the author as a link.
+		`作者[：:]\s*<a[^>]*>([^<]+)</a>`,
 		`作者[：: ]*</span>\s*<a[^>]*>(.*?)</a>`,
 		`作者[：: ]*</span>\s*([^<\n]+)`,
 		`作\s*者[：: ]*([^<\n]+)`,
@@ -381,6 +428,27 @@ func (piaotianAdapter) ParseChapter(html string, page *url.URL) (Chapter, error)
 func (piaotianAdapter) SupplementURLs(*url.URL) []*url.URL { return nil }
 func (piaotianAdapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
 
+func (piaotianAdapter) CoverURL(base *url.URL) *url.URL {
+	id := piaotianBookID(base)
+	if id == "" {
+		return nil
+	}
+	return coverImageURL("https://www.piaotia.com", id)
+}
+
+// piaotianBookID reads the book number of /bookinfo/<bucket>/<id>.html.
+func piaotianBookID(u *url.URL) string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 3 || !strings.EqualFold(parts[0], "bookinfo") {
+		return ""
+	}
+	id := strings.TrimSuffix(strings.ToLower(parts[2]), ".html")
+	if !allDigits(id) {
+		return ""
+	}
+	return id
+}
+
 func piaotianTitle(html string) string {
 	for _, pattern := range []string{`<title>(.*?)</title>`, `<h1[^>]*>(.*?)</h1>`} {
 		m, ok := firstMatch(pattern, html)
@@ -658,6 +726,14 @@ func (sto9Adapter) SupplementURLs(base *url.URL) []*url.URL {
 	return []*url.URL{u}
 }
 
+func (sto9Adapter) CoverURL(base *url.URL) *url.URL {
+	id := sto9BookID(base)
+	if id == "" {
+		return nil
+	}
+	return coverImageURL("https://sto9.com", id)
+}
+
 func (sto9Adapter) MetadataURLs(base *url.URL) []*url.URL {
 	bookID := sto9BookID(base)
 	if bookID == "" {
@@ -847,11 +923,21 @@ func resolveURL(base *url.URL, href string) string {
 	return base.ResolveReference(ref).String()
 }
 
+// unnamedAuthor is what a book says when its site names no author: the
+// app's own name, not an English placeholder in a Chinese book.
+const unnamedAuthor = "JustNovel"
+
 func orUnknown(s string) string {
 	if s == "" {
-		return "Unknown"
+		return unnamedAuthor
 	}
 	return s
+}
+
+// namesAuthor reports whether an author is a real name rather than a
+// placeholder. Records saved before unnamedAuthor still say "Unknown".
+func namesAuthor(author string) bool {
+	return author != "" && author != unnamedAuthor && author != "Unknown"
 }
 
 func itoa(n int) string {
