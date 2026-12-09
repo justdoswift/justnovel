@@ -346,3 +346,23 @@ func TestDecodePageFallsBackToGB18030(t *testing.T) {
 		t.Errorf("UTF-16 decoded %q, want %q", got, want)
 	}
 }
+
+// TestTurnstileGateAsksForTheBrowser covers 69shuba's search gate: a small
+// page that renders a Cloudflare Turnstile check, posts the token to
+// /verify.php and reloads with the cookie it gets back. A plain request gets
+// this page instead of results, and only a browser can pass it.
+func TestTurnstileGateAsksForTheBrowser(t *testing.T) {
+	gate := `<html><head><title>69书吧</title>
+	<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onloadTurnstileCallback"></script>
+	<script>window.onloadTurnstileCallback = function () { turnstile.render("#cfts", {sitekey: "x",
+		callback: function (token) { $.ajax({url: "/verify.php", type: "POST", data: {verify_token: token},
+		success: function (response) { document.cookie = response.data; window.location.reload(); }}); }}); };</script>
+	</head><body><div class="leftmenu">首页 排行榜</div></body></html>`
+
+	if !looksLikeChallengePage(gate) {
+		t.Fatal("the Turnstile gate was not recognised, so the search would say \"no such book\"")
+	}
+	if looksLikeChallengePage(`<table><tr><td>结果</td></tr></table>`) {
+		t.Fatal("an ordinary results page was taken for a challenge")
+	}
+}

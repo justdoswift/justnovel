@@ -47,7 +47,13 @@ type Crawler struct {
 	// HTTP client, so a blocked site is read through the browser at once
 	// instead of paying a refused request for every chapter.
 	browserStreak int
+	// onWait reports a rate-limit wait as it starts (the delay) and as it
+	// ends (zero), so the window can count it down instead of looking stuck.
+	onWait func(time.Duration)
 }
+
+// SetWaitReporter sets what hears about a rate-limit wait.
+func (c *Crawler) SetWaitReporter(fn func(time.Duration)) { c.onWait = fn }
 
 // NewCrawler builds a crawler of the source.
 func NewCrawler(source Source, agent, referer string, cookies []*http.Cookie, browser BrowserLoader) *Crawler {
@@ -263,25 +269,6 @@ func (c *Crawler) fetchChapterThroughBrowser(ctx context.Context, chapter Chapte
 	return content, true
 }
 
-// WaitBetweenChapters waits the source's random delay, so the site is read at
-// a human pace.
-func (c *Crawler) WaitBetweenChapters(ctx context.Context) error {
-	if c.source.ChapterDelayMax <= 0 {
-		return nil
-	}
-	low, high := c.source.ChapterDelayMin, c.source.ChapterDelayMax
-	delay := low
-	if high > low {
-		delay += time.Duration(rand.Int64N(int64(high - low)))
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(delay):
-		return nil
-	}
-}
-
 func chapterError(chapter ChapterRef, err error) error {
 	return DownloadError{fmt.Sprintf("第 %d 章《%s》加载失败：%s\n%s", chapter.Order, chapter.Title, err.Error(), chapter.URL)}
 }
@@ -321,7 +308,14 @@ func (c *Crawler) fetch(ctx context.Context, page string, isCatalog bool, onTran
 				if remaining := time.Until(rateLimitDeadline); delay > remaining {
 					delay = remaining
 				}
-				if err := sleepCtx(ctx, delay); err != nil {
+				if c.onWait != nil {
+					c.onWait(delay)
+				}
+				err := sleepCtx(ctx, delay)
+				if c.onWait != nil {
+					c.onWait(0)
+				}
+				if err != nil {
 					return "", TransportSession, err
 				}
 				continue
@@ -459,12 +453,21 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// looksLikeChallengePage reports whether the page is a Cloudflare challenge.
+// looksLikeChallengePage reports whether the page asks the visitor to prove
+// it is a person before it answers.
+//
+// 69shuba gates its search behind a Cloudflare Turnstile widget: the page
+// renders the check, posts the token to /verify.php, writes the cookie it gets
+// back and reloads. A plain request cannot pass that, so the page it gets is a
+// small shell with none of the site's content. It is not an error and not an
+// empty answer either: it means only a browser can read this page.
 func looksLikeChallengePage(html string) bool {
 	lowered := strings.ToLower(html)
 	return strings.Contains(lowered, "just a moment") ||
 		strings.Contains(lowered, "cf_chl_opt") ||
-		strings.Contains(lowered, "enable javascript and cookies to continue")
+		strings.Contains(lowered, "enable javascript and cookies to continue") ||
+		strings.Contains(lowered, "turnstile.render") ||
+		strings.Contains(lowered, "challenges.cloudflare.com/turnstile")
 }
 
 func mustParseURL(raw string) *url.URL {
