@@ -18,6 +18,24 @@ import (
 // is not an error and does not ask for the browser: the site answered, it just
 // has no such book.
 func searchDirectly(ctx context.Context, source Source, query string) ([]SearchHit, bool, error) {
+	return searchDirectlyWith(ctx, source, query, nil, nil)
+}
+
+// SiteSession is what the browser panel holds for a site: the cookies and the
+// user agent once a human has passed whatever check the site asks for.
+//
+// A site that gates its search behind a challenge accepts the plain request
+// once that check has been passed in the panel, because the cookie it sets
+// travels with the request. Searching with the panel's session is what keeps
+// the search from asking for the check on every run.
+type SiteSession struct {
+	Cookies []*http.Cookie
+	Agent   string
+}
+
+// searchDirectlyWith asks a site for its search results with a plain request
+// that carries session's cookies and user agent, when there is one.
+func searchDirectlyWith(ctx context.Context, source Source, query string, session *SiteSession, watch func(host string, cookies []*http.Cookie)) ([]SearchHit, bool, error) {
 	target := source.searchURL(query)
 	if target == "" {
 		return nil, false, errors.New("这个站点还不支持搜索。")
@@ -26,6 +44,16 @@ func searchDirectly(ctx context.Context, source Source, query string) ([]SearchH
 	req, err := buildSearchRequest(ctx, source, target, query)
 	if err != nil {
 		return nil, false, err
+	}
+	if session != nil {
+		if session.Agent != "" {
+			// The browser's own agent, not a stand-in: the site checked the
+			// session against that client.
+			req.Header.Set("User-Agent", session.Agent)
+		}
+		for _, cookie := range session.Cookies {
+			req.AddCookie(cookie)
+		}
 	}
 
 	client := &http.Client{Timeout: 25 * time.Second}
@@ -61,6 +89,11 @@ func searchDirectly(ctx context.Context, source Source, query string) ([]SearchH
 	// the search to the browser panel.
 	if !source.answeredSearch(page) {
 		return nil, true, nil
+	}
+	if watch != nil {
+		if host := req.URL.Hostname(); host != "" {
+			watch(host, resp.Cookies())
+		}
 	}
 
 	base, err := url.Parse(target)
