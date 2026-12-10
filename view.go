@@ -718,24 +718,36 @@ func (a *app) pageScreen(c *ui.Context) {
 	}
 
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(42).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconGlobe).Size(13, 13).TextColor(textFaint).Shrink(0)
-			title := state.Title
-			if title == "" {
-				title = a.session.Source().Name
+		// The page's own header is a quiet line on the paper, not a second
+		// toolbar: the window's toolbar already says "浏览器 / 69 书吧", so
+		// this row carries only what that line cannot — the page's title and
+		// the one thing to do with it.
+		ui.Row(c).Height(38).Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconGlobe).Size(12, 12).TextColor(textFaint).Shrink(0)
+			// The window's toolbar already names the site; this line names the
+			// page inside it, and stays empty until there is a page to name
+			// rather than echoing the site name twice.
+			if title := state.Title; title != "" {
+				ui.Text(c, title).FontSize(12).TextColor(textSoft).
+					Grow(1).MinWidth(0).MaxLines(1).Tooltip(title)
+			} else {
+				ui.Box(c).Grow(1)
 			}
-			ui.Text(c, title).FontSize(12).TextColor(textSoft).
-				Grow(1).MinWidth(0).MaxLines(1)
 			if status := panelStatus(state); status != "" {
 				ui.Text(c, status).FontSize(11).TextColor(textFaint).MaxLines(1)
 			}
 			if state.Loaded && a.session.CanReadPanelPage() {
-				a.primaryPill(c, "读取这个目录", a.session.ReadPanelPage)
+				a.tintedPill(c, "读取这个目录", a.session.ReadPanelPage)
 			}
 		})
-		ui.Box(c).Height(1).Shrink(0).Background(separator)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(16).Children(func() {
-			a.panelSlot(c)
+		// The page is a card inset on the paper, the same corner and edge as
+		// the sheets: a web view drawn flush to the window edges reads as a
+		// screenshot pasted over the app rather than as the app's page.
+		ui.Column(c).Grow(1).MinHeight(0).Padding(0, 12, 12, 12).Children(func() {
+			ui.Column(c).Grow(1).MinHeight(0).Clip().Radius(8).Border(1, separator).
+				Children(func() {
+					a.panelSlot(c)
+				})
 		})
 	})
 }
@@ -1071,6 +1083,18 @@ func (a *app) textButton(c *ui.Context, label string, action func()) {
 func (a *app) primaryPill(c *ui.Context, label string, action func()) {
 	ui.PrimaryButton(c, label).FontSize(13).Height(32).Padding(0, 18).Radius(16).
 		Shrink(0).OnClick(action)
+}
+
+// tintedPill is a page-level action that must stay subordinate to the
+// footer's filled button: blue words on a tint, the same face as an active
+// toolbar control rather than a second primary.
+func (a *app) tintedPill(c *ui.Context, label string, action func()) {
+	b := ui.Button(c, label).FontSize(12).Height(26).Padding(0, 12).Radius(13).
+		Shrink(0).Background(selection).Border(0, ui.Transparent).TextColor(accentText)
+	if b.Hovered() {
+		b.Background(selectionStrong)
+	}
+	b.OnClick(action)
 }
 
 // askStop raises the stop confirmation, which says what stopping keeps.
