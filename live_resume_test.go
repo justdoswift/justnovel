@@ -56,8 +56,8 @@ func TestLivePauseAndResume(t *testing.T) {
 	if kept == 0 {
 		t.Fatal("暂停后没有保留章节")
 	}
-	if label, _, _ := (&app{session: session}).topAction(); label != "继续下载" {
-		t.Errorf("暂停后按钮=%q, 应为 继续下载", label)
+	if !session.CanResume() {
+		t.Error("暂停后应能继续下载")
 	}
 	// The pause must be on disk.
 	if history.Count() != 1 {

@@ -18,6 +18,9 @@ type Source struct {
 
 	// SessionTitle names the site's session in the status panel.
 	SessionTitle string
+	// HomeURL is the site's front page, which the browser panel opens when a
+	// person wants to find a book by hand.
+	HomeURL string
 	// CookieDomains are the cookie domains the session keeps.
 	CookieDomains []string
 	// NavHosts are the hosts of the site's own pages.
@@ -65,6 +68,7 @@ var Sources = []Source{
 		IdleDetail:       "粘贴 69 书吧的书籍页、目录页或章节页，回车打开目录。",
 		InvalidText:      "请输入 69 书吧的书籍页、目录页或章节页链接。",
 		SessionTitle:     "69 书吧会话",
+		HomeURL:          "https://www.69shuba.com/",
 		CookieDomains:    []string{"69shuba.com"},
 		NavHosts:         []string{"69shuba.com"},
 		RateLimitCodes:   map[int]bool{429: true},
@@ -77,7 +81,7 @@ var Sources = []Source{
 		ParseSearch:      parseShuba69Search,
 		// A result is a row of the site's results table; its homepage,
 		// which is what it answers when the endpoint is broken, has none.
-		SearchMarkers:    []string{"<tr"},
+		SearchMarkers: []string{"<tr"},
 	},
 	{
 		Kind:                  SourcePiaotian,
@@ -87,6 +91,7 @@ var Sources = []Source{
 		IdleDetail:            "粘贴飘天文学的目录页或章节页，回车打开目录。",
 		InvalidText:           "请输入飘天文学的目录页或章节页链接。",
 		SessionTitle:          "飘天文学会话",
+		HomeURL:               "https://www.piaotia.com/",
 		CookieDomains:         []string{"piaotia.com"},
 		NavHosts:              []string{"piaotia.com"},
 		RateLimitCodes:        map[int]bool{429: true},
@@ -106,6 +111,7 @@ var Sources = []Source{
 		IdleDetail:        "输入思兔 sto9 的章节页、书页或目录页 URL。",
 		InvalidText:       "请输入有效的思兔 sto9 章节页、书页或目录页链接。",
 		SessionTitle:      "思兔 sto9 会话",
+		HomeURL:           "https://sto9.com/",
 		CookieDomains:     []string{"sto9.com"},
 		NavHosts:          []string{"sto9.com"},
 		ExpandButton:      "loadmore",

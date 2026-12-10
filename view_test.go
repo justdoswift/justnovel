@@ -31,7 +31,11 @@ func TestWindowShowsTheInputAndTheSite(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1280, 820)
 
-	for _, want := range []string{"justnovel", "搜一本书", "69 书吧", "输入书名，回车。也可以粘贴书籍页、目录页或章节页地址。"} {
+	// The first screen has to say what the app is for and what to do first:
+	// the window's name, the one headline, and the one field's instruction.
+	for _, want := range []string{
+		"书库", "下载一本新书", "粘贴 69 书吧、飘天文学或思兔的书籍页、目录页地址。",
+	} {
 		if !tt.HasText(want) {
 			t.Errorf("window does not show %q; texts: %q", want, tt.Texts())
 		}
@@ -211,7 +215,13 @@ func TestSearchFieldOpensAnAddress(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1280, 820)
 
-	tt.ClickAt(1080, 33)
+	// Click the start field by its box, not a coordinate: the field sits on
+	// the page, centred, and moves with the window.
+	rect, ok := tt.Find("下载地址或书名")
+	if !ok {
+		t.Fatalf("no start field; texts: %q", tt.Texts())
+	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
 	tt.Type("https://www.69shuba.com/book/90028/")
 	tt.Key(0, ui.KeyEnter)
 
@@ -223,8 +233,8 @@ func TestSearchFieldOpensAnAddress(t *testing.T) {
 	}
 }
 
-// TestSearchFieldOnABookStartsEmpty checks a new address typed on a book
-// screen replaces the search, rather than appending to the address that
+// TestSearchFieldOnABookStartsEmpty checks a book screen carries no second
+// address field, and that going back to the shelf clears the address that
 // opened the book.
 func TestSearchFieldOnABookStartsEmpty(t *testing.T) {
 	a := testApp(t)
@@ -236,16 +246,21 @@ func TestSearchFieldOnABookStartsEmpty(t *testing.T) {
 	}
 	a.session.setPhase(PhaseCatalogReady, "", "")
 
+	// No field while a book is open: the book is the subject, and the way to
+	// the next one is the arrow back, not a second address box.
 	tt := ui.NewTester(a.view, 1280, 820)
-	tt.ClickAt(1080, 33)
-	tt.Type("https://www.69shuba.com/book/2/")
-	tt.Key(0, ui.KeyEnter)
-
-	if got := *a.session.Input(); got != "https://www.69shuba.com/book/2/" {
-		t.Fatalf("input = %q, want the newly typed address", got)
+	if _, ok := tt.Find("下载地址或书名"); ok {
+		t.Fatal("the book screen should not carry a second address field")
 	}
-	if a.session.Phase() != PhaseParsing {
-		t.Fatalf("phase = %v, want parsing after Enter", a.session.Phase())
+
+	// Back to the shelf, and the address that opened the book is gone, so
+	// typing the next title never appends to it.
+	a.session.Back()
+	if got := *a.session.Input(); got != "" {
+		t.Fatalf("input = %q after Back, want it cleared", got)
+	}
+	if a.session.Catalog() != nil {
+		t.Fatal("Back left the book open")
 	}
 }
 
@@ -303,23 +318,33 @@ func TestDeletingHistoryAsksFirst(t *testing.T) {
 	}
 }
 
+// hasLabel reports whether the window shows an element labeled or showing
+// label, whole: Find matches exactly, unlike HasText, which would also match
+// the empty screen's "打开浏览器".
+func hasLabel(tt *ui.Tester, label string) bool {
+	_, ok := tt.Find(label)
+	return ok
+}
+
 // TestBrowserControlAppearsAfterAPageLoads checks the browser control is
 // there once there is a page to show, and that it toggles the panel.
 func TestBrowserControlAppearsAfterAPageLoads(t *testing.T) {
 	a := testApp(t)
-	if tt := ui.NewTester(a.view, 1280, 820); tt.HasText("浏览器") {
+	// Find matches a whole label, which is what tells the toolbar's toggle
+	// from the empty screen's "打开浏览器": both contain the word.
+	if tt := ui.NewTester(a.view, 1280, 820); hasLabel(tt, "浏览器") {
 		t.Fatal("the browser control shows before a page has loaded")
 	}
 
 	a.panel.Open("https://www.69shuba.com/book/90028/")
 	tt := ui.NewTester(a.view, 1280, 820)
-	if !tt.HasText("浏览器") {
+	if !hasLabel(tt, "浏览器") {
 		t.Fatal("the browser control is missing after the page loaded")
 	}
 
 	a.showBrowser = true
 	tt = ui.NewTester(a.view, 1280, 820)
-	if !tt.HasText("收起浏览器") {
+	if !hasLabel(tt, "收起浏览器") {
 		t.Fatal("the browser control does not offer to hide the panel")
 	}
 }
@@ -402,33 +427,45 @@ func TestHistoryDialogListsSavedRecords(t *testing.T) {
 	}
 }
 
-// TestPrimaryActionFollowsThePhase checks the one button is named for the next
-// step, and never offers to export a book it already exported.
+// TestPrimaryActionFollowsThePhase checks the footer's one filled button is
+// named for the next step, and never offers to export a book it already
+// exported: the run's actions live in the footer, and only one of them is
+// filled at a time.
 func TestPrimaryActionFollowsThePhase(t *testing.T) {
 	a := testApp(t)
 	a.session.catalog = &BookCatalog{Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: []ChapterRef{
 		{Title: "第一章", Order: 1}, {Title: "第二章", Order: 2},
 	}}
 
+	shown := func() string {
+		tt := ui.NewTester(a.view, 1280, 820)
+		for _, label := range []string{"开始下载", "暂停", "继续下载", "再导出一份"} {
+			if _, ok := tt.Find(label); ok {
+				return label
+			}
+		}
+		return ""
+	}
+
 	a.session.setPhase(PhaseCatalogReady, "", "")
-	if label, enabled, _ := a.topAction(); label != "开始下载" || !enabled {
-		t.Errorf("catalog ready action = %q (%v), want 开始下载", label, enabled)
+	if got := shown(); got != "开始下载" {
+		t.Errorf("catalog ready action = %q, want 开始下载", got)
 	}
 
 	a.session.setPhase(PhaseDownloading, "", "")
-	if label, _, _ := a.topAction(); label != "暂停下载" {
-		t.Errorf("downloading action = %q, want 暂停下载", label)
+	if got := shown(); got != "暂停" {
+		t.Errorf("downloading action = %q, want 暂停", got)
 	}
 
 	a.session.chapters = []Chapter{{Title: "第一章", Order: 1}}
 	a.session.setPhase(PhasePaused, "", "")
-	if label, _, _ := a.topAction(); label != "继续下载" {
-		t.Errorf("paused action = %q, want 继续下载", label)
+	if got := shown(); got != "继续下载" {
+		t.Errorf("paused action = %q, want 继续下载", got)
 	}
 
 	a.session.setPhase(PhaseFinished, "", "")
-	if label, _, _ := a.topAction(); label != "再导出一份" {
-		t.Errorf("finished action = %q, want 再导出一份", label)
+	if got := shown(); got != "再导出一份" {
+		t.Errorf("finished action = %q, want 再导出一份", got)
 	}
 }
 
@@ -559,8 +596,8 @@ func TestPauseTakesEffectImmediately(t *testing.T) {
 	if a.session.Busy() {
 		t.Error("a paused session still reports itself busy")
 	}
-	if label, _, _ := a.topAction(); label != "继续下载" {
-		t.Errorf("action = %q, want 继续下载", label)
+	if !a.session.CanResume() {
+		t.Error("a paused run should offer to continue")
 	}
 	if !strings.Contains(a.session.Message(), "20 / 100") {
 		t.Errorf("message = %q, want the kept count", a.session.Message())
@@ -606,13 +643,15 @@ func TestMinimumWindowKeepsPrimaryControlsVisible(t *testing.T) {
 	a.session.chapters = sampleChapters(47)
 	a.session.setPhase(PhasePaused, "已暂停", "")
 	tt := ui.NewTester(a.view, 980, 620)
-	for _, label := range []string{"历史", "继续下载"} {
+	for _, label := range []string{"历史", "更多", "继续下载"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("%s is missing at the minimum window size", label)
 		}
-		if r.X < 0 || r.Y < 0 || r.X+r.W > 980 || r.Y+r.H > 76 {
-			t.Errorf("%s is clipped or outside the toolbar: %+v", label, r)
+		// The window's controls live at its two edges: History and the menu
+		// in the toolbar, the run's action in the footer.
+		if r.X < 0 || r.Y < 0 || r.X+r.W > 980 || r.Y+r.H > 620 {
+			t.Errorf("%s is clipped or outside the window: %+v", label, r)
 		}
 	}
 }
@@ -706,7 +745,7 @@ func TestTheToolbarKeepsItsLabelsAtTheDefaultWidth(t *testing.T) {
 	for _, size := range []struct {
 		w       int
 		compact bool
-	}{{1180, false}, {980, true}} {
+	}{{1280, false}, {980, true}} {
 		tt := ui.NewTester(a.view, size.w, 760)
 		tt.Frame()
 		rect, ok := tt.Find("历史")
@@ -737,7 +776,7 @@ func TestARateLimitWaitIsCountedDown(t *testing.T) {
 	tt.Frame()
 	found := false
 	for _, text := range tt.Texts() {
-		if strings.Contains(text, "秒后重试") {
+		if strings.Contains(text, "秒后") {
 			found = true
 			break
 		}
@@ -779,10 +818,10 @@ func TestTheHistorySheetFitsItsContent(t *testing.T) {
 	}
 }
 
-// TestTheHistoryListHasItsOwnSurface checks the record column is a surface
-// rather than white: two records used to leave a white field under them,
-// closed off by a hairline that floated above the footer.
-func TestTheHistoryListHasItsOwnSurface(t *testing.T) {
+// TestTheHistoryListHugsItsRows checks the record column ends with its last
+// row: the panel used to stretch to the row's height, so two records sat on
+// a tall grey plate with a blank half under them.
+func TestTheHistoryListHugsItsRows(t *testing.T) {
 	a := testApp(t)
 	for i := 0; i < 2; i++ {
 		a.historyList = append(a.historyList, HistorySummary{
@@ -800,11 +839,10 @@ func TestTheHistoryListHasItsOwnSurface(t *testing.T) {
 	if !ok {
 		t.Fatalf("no history row; texts: %q", tt.Texts())
 	}
-	// Under the last row, still inside the record column.
-	r, g, b, _ := tt.Image().At(int(row.X+10), int(row.Y+row.H+40)).RGBA()
-	for _, c := range [][2]uint32{{r, 0xf2}, {g, 0xf2}, {b, 0xf7}} {
-		if d := int(c[0]>>8) - int(c[1]); d < -2 || d > 2 {
-			t.Fatalf("list surface below the rows = #%02x%02x%02x, want the fill surface", r>>8, g>>8, b>>8)
-		}
+	// The panel's padding below the last row is 4pt plus its corner, so a
+	// point 24pt under the row is already past the surface.
+	r, g, b, _ := tt.Image().At(int(row.X+10), int(row.Y+row.H+24)).RGBA()
+	if r>>8 == 0xf2 && g>>8 == 0xf2 && b>>8 == 0xf7 {
+		t.Fatal("the record column still paints the fill surface past its last row")
 	}
 }

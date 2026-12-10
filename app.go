@@ -62,7 +62,12 @@ type app struct {
 
 // newApp builds the window state around a session.
 func newApp(session *Session, panel Panel, history *History) *app {
-	return &app{session: session, panel: panel, history: history}
+	a := &app{session: session, panel: panel, history: history}
+	// The log is the run's tape: it follows its end on its own, so a chapter
+	// that lands while the window is open arrives in view instead of below
+	// the fold.
+	a.logState.FollowEnd = true
+	return a
 }
 
 // openExportDialog opens the export settings of the current session.
@@ -201,6 +206,11 @@ func (a *app) openHistoryRecord(id string) {
 
 // selectHistory chooses a record and decodes its cover once. Only the
 // record's details are read: the chapters wait until an export asks for them.
+//
+// The decode happens off the UI thread: a record's cover is a book jacket,
+// often more than a thousand pixels wide, and decoding one took about 13 ms,
+// which is enough for clicking a row to feel like it stuck. The result comes
+// back only if the same record is still the selected one.
 func (a *app) selectHistory(id string) {
 	a.selectedID = id
 	if id == a.historyCoverID {
@@ -212,9 +222,32 @@ func (a *app) selectHistory(id string) {
 	if !ok || len(meta.Settings.CoverImage) == 0 {
 		return
 	}
-	if bitmap, err := ui.DecodeBitmap(meta.Settings.CoverImage); err == nil {
-		a.historyCover = bitmap
+	data := meta.Settings.CoverImage
+	show := func(cover ui.ImageSource) {
+		if a.historyCoverID != id {
+			return // another record was chosen meanwhile
+		}
+		a.historyCover = cover
 	}
+	decode := func() {
+		cover, err := ui.DecodeBitmapScaled(data, 240)
+		if err != nil {
+			return
+		}
+		show(cover)
+	}
+	if a.win == nil {
+		// No window: a test reads the cover straight after the click.
+		decode()
+		return
+	}
+	go func() {
+		cover, err := ui.DecodeBitmapScaled(data, 240)
+		if err != nil {
+			return
+		}
+		a.win.Update(func() { show(cover) })
+	}()
 }
 
 // selectedSummary is the row the dialog shows, from the index it already

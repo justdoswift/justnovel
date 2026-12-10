@@ -29,6 +29,10 @@ func TestShootStates(t *testing.T) {
 			a := testApp(t)
 			state.build(a)
 			tt := ui.NewTester(a.view, 1280, 820)
+			// The real window has a material behind the chrome; without one
+			// the frame shows the flat fallback and the sidebar looks heavier
+			// than it does in the app.
+			tt.SetVibrancy(true)
 			tt.Frame()
 			img := tt.Image()
 			file, err := os.Create(filepath.Join(out, state.name+".png"))
@@ -68,10 +72,10 @@ func TestShootMoreMenu(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 820)
 	tt.Frame()
-	// The more button ends the status bar: 14 for the stage's inset (the
-	// content runs to the window edges), then half of its 28pt width. The
-	// status bar is 40 tall and ends at the content's bottom edge.
-	tt.ClickAt(1280-14-14, 820-20)
+	// The more button ends the status bar: the card's 8pt inset, then the
+	// stage's own 14, then half of its 28pt width. The status bar is 40 tall
+	// and ends at the card's bottom edge.
+	tt.ClickAt(1280-8-14-14, 820-8-20)
 	tt.Frame()
 
 	// The headless renderer cannot paint a native popover, so the items are
@@ -533,6 +537,7 @@ func TestShootResponsiveStates(t *testing.T) {
 		w, h int
 	}{{"14-min-window", 980, 620}, {"15-normal-window", 1180, 760}} {
 		tt := ui.NewTester(a.view, size.w, size.h)
+		tt.SetVibrancy(true)
 		tt.Frame()
 		file, err := os.Create(filepath.Join(out, size.name+".png"))
 		if err != nil {

@@ -219,6 +219,26 @@ func isRateLimitError(err error) bool {
 	return strings.Contains(text, "限流") || strings.Contains(text, "HTTP 429") || strings.Contains(text, "429")
 }
 
+// Back clears the window back to the shelf: the open book and a search's
+// results both go, the source stays, and a run that is in flight keeps going
+// in the background, since leaving a screen is not stopping a download.
+func (s *Session) Back() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.phase.Busy() {
+		// A running job owns the screen: the arrow is a way out of a screen,
+		// not a way to lose a run.
+		return
+	}
+	s.resetLocked()
+	s.hits = nil
+	s.logResetLocked()
+	// The address that opened the book goes with it: the shelf's one field
+	// starts empty, so typing the next title never appends to the last one.
+	s.input = ""
+	s.invalidate()
+}
+
 // CanReadPanelPage reports whether the page the browser shows names a book
 // this app can read: offering the button on the site's home page would only
 // answer with an error.
@@ -237,6 +257,30 @@ func (s *Session) CanReadPanelPage() bool {
 	}
 	_, ok := s.adoptForAddressLocked(page)
 	return ok
+}
+
+// OpenHome puts the site's own front page in the browser panel, so a person
+// who would rather browse than search can go find the book by hand. The panel
+// is useless until it has a page: showing an empty one is what made the empty
+// screen's "打开浏览器" do nothing.
+func (s *Session) OpenHome() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.panel == nil || s.phase.Busy() {
+		return
+	}
+	if s.source.HomeURL == "" {
+		return
+	}
+	// Reopening the front page must not drop a book that is already open:
+	// the panel is a second way into the same work.
+	if s.catalog != nil {
+		s.panel.Open(s.source.HomeURL)
+		return
+	}
+	s.panel.ClearLoaded()
+	s.panel.Configure(s.source)
+	s.panel.Open(s.source.HomeURL)
 }
 
 // ReadPanelPage reads the book whose page the browser is showing. The user
