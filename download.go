@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -219,10 +220,16 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 		return
 	}
 
-	skipped := total - len(done)
+	// The run reads every catalog entry, but a chapter that was skipped, or
+	// that the site answered with no body, is not in done. Reporting the end
+	// of the catalog as a finished book left the count at 99.97% and an
+	// export named "partial" with no account of what was missing, so a book
+	// with holes ends as a failure that names them: the gap is the thing a
+	// person has to act on, not a percentage to puzzle over.
+	missing := missingOrders(job.Start, total, done)
 	message := fmt.Sprintf("已下载全部 %d 章，正在生成 EPUB。", total)
-	if skipped > 0 {
-		message = fmt.Sprintf("已完成 %d / %d 章（跳过 %d 章），正在生成 EPUB。", len(done), total, skipped)
+	if len(missing) > 0 {
+		message = fmt.Sprintf("已下载 %d / %d 章，缺 %d 章，正在生成 EPUB。", len(done), total, len(missing))
 	}
 
 	s.update(func() {
@@ -237,6 +244,17 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 			Transport: transport,
 			LastTitle: lastTitle(done), LastIndex: lastOrder(done), HasLast: len(done) > 0,
 		}
+		if len(missing) > 0 {
+			// A gap is left exactly where a run can act on it: back at the
+			// failed chapter, with the way to retry or skip it in the footer.
+			s.setPhaseLocked(PhaseFailed,
+				fmt.Sprintf("有 %d 章没有下载下来。", len(missing)),
+				formatMissing(missing, job.Catalog))
+			s.next = missing[0] - 1
+			s.logfLocked(LogError, "缺少章节", formatMissing(missing, job.Catalog))
+			s.invalidate()
+			return
+		}
 		s.setPhaseLocked(PhaseBuilding, message, "")
 	})
 
@@ -250,6 +268,45 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 		return
 	}
 	s.beginExport(job.Catalog.Settings(), slices.Clone(done), recordID, false)
+}
+
+// missingOrders returns the catalog orders from start to total that done does
+// not hold, in order. A run that skipped a chapter, or got an empty body, has
+// a hole at that order even though everything after it arrived.
+func missingOrders(start, total int, done []Chapter) []int {
+	have := make(map[int]bool, len(done))
+	for _, chapter := range done {
+		have[chapter.Order] = true
+	}
+	var missing []int
+	for order := start + 1; order <= total; order++ {
+		if !have[order] {
+			missing = append(missing, order)
+		}
+	}
+	return missing
+}
+
+// formatMissing names the chapters a run could not read, as a sentence.
+func formatMissing(orders []int, catalog BookCatalog) string {
+	const shown = 3
+	var parts []string
+	for i, order := range orders {
+		if i == shown {
+			parts = append(parts, fmt.Sprintf("等 %d 章", len(orders)))
+			break
+		}
+		title := ""
+		if order-1 >= 0 && order-1 < len(catalog.Chapters) {
+			title = catalog.Chapters[order-1].Title
+		}
+		if title == "" {
+			parts = append(parts, fmt.Sprintf("第 %d 章", order))
+			continue
+		}
+		parts = append(parts, title)
+	}
+	return strings.Join(parts, "、")
 }
 
 // downloadWorkers is how many chapters a run reads at once. The pacer still
