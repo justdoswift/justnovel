@@ -34,7 +34,7 @@ func TestWindowShowsTheInputAndTheSite(t *testing.T) {
 	// The first screen has to say what the app is for and what to do first:
 	// the window's name, the one headline, and the one field's instruction.
 	for _, want := range []string{
-		"书库", "下载一本新书", "粘贴 69 书吧、飘天文学或思兔的书籍页、目录页地址。",
+		"书库", "下载一本新书", "粘贴书籍页或目录页地址。",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("window does not show %q; texts: %q", want, tt.Texts())
@@ -326,26 +326,41 @@ func hasLabel(tt *ui.Tester, label string) bool {
 	return ok
 }
 
-// TestBrowserControlAppearsAfterAPageLoads checks the browser control is
-// there once there is a page to show, and that it toggles the panel.
-func TestBrowserControlAppearsAfterAPageLoads(t *testing.T) {
+// TestTheBrowserControlTogglesTheBrowserWindow checks the window's one control
+// for the site's page opens and puts away the browser's own window.
+//
+// The page is not drawn in this window any more, so the control is always
+// there: it is the way back to a page a search left open behind the app.
+func TestTheBrowserControlTogglesTheBrowserWindow(t *testing.T) {
 	a := testApp(t)
-	// Find matches a whole label, which is what tells the toolbar's toggle
-	// from the empty screen's "打开浏览器": both contain the word.
-	if tt := ui.NewTester(a.view, 1280, 820); hasLabel(tt, "浏览器") {
-		t.Fatal("the browser control shows before a page has loaded")
-	}
+	panel := a.panel.(*fakePanel)
 
-	a.panel.Open("https://www.69shuba.com/book/90028/")
 	tt := ui.NewTester(a.view, 1280, 820)
 	if !hasLabel(tt, "浏览器") {
-		t.Fatal("the browser control is missing after the page loaded")
+		t.Fatalf("the browser control is missing; texts: %q", tt.Texts())
 	}
 
-	a.showBrowser = true
+	// It opens the browser's window.
+	rect, ok := tt.Find("浏览器")
+	if !ok {
+		t.Fatal("the browser control has no box")
+	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if !panel.BrowserVisible() {
+		t.Fatal("pressing the control did not show the browser window")
+	}
+
+	// And puts it away again, without losing the page.
 	tt = ui.NewTester(a.view, 1280, 820)
 	if !hasLabel(tt, "收起浏览器") {
-		t.Fatal("the browser control does not offer to hide the panel")
+		t.Fatalf("the control does not offer to put the browser away; texts: %q", tt.Texts())
+	}
+	rect, _ = tt.Find("收起浏览器")
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if panel.BrowserVisible() {
+		t.Fatal("pressing the control again did not put the browser away")
 	}
 }
 
@@ -469,6 +484,33 @@ func TestPrimaryActionFollowsThePhase(t *testing.T) {
 	}
 }
 
+// TestAPlainSearchDoesNotFlashTheBrowser is the regression for the window that
+// jumped to the site's page and straight back on the first search of a book:
+// every search counted as a browser search while the plain one in flight
+// brought the page forward and the answer then took it away.
+func TestAPlainSearchDoesNotFlashTheBrowser(t *testing.T) {
+	a := testApp(t)
+	*a.session.Input() = "极道天魔"
+
+	a.session.search()
+
+	if a.session.Phase() != PhaseSearching {
+		t.Fatalf("phase = %v, want searching", a.session.Phase())
+	}
+	if a.session.WantsPanel() {
+		t.Error("a plain search brought the site's page forward")
+	}
+	if a.browserOpen() {
+		t.Error("the browser window opened during a plain search")
+	}
+	// The plain search then finds nothing, which is what the test cannot wait
+	// for: the network is not reachable from it.
+	a.session.cancelSearch()
+	if a.session.WantsPanel() {
+		t.Error("the page is still wanted after the search ended")
+	}
+}
+
 // TestBrowserSearchKeepsThePanelOpen is the regression for a search that
 // closed the panel before the user could solve the site's check.
 func TestBrowserSearchKeepsThePanelOpen(t *testing.T) {
@@ -479,11 +521,38 @@ func TestBrowserSearchKeepsThePanelOpen(t *testing.T) {
 	if !a.session.WantsPanel() {
 		t.Error("the panel is not in front during a browser search")
 	}
-	if !a.panelVisible() {
-		t.Error("the window would not draw the panel")
-	}
 	if a.session.Phase() != PhaseSearching {
 		t.Errorf("phase = %v, want searching", a.session.Phase())
+	}
+}
+
+// TestBrowserSearchShowsTheSiteWindow guards the first search of a session: the
+// search runs in the site's own window, so that window has to come forward.
+// Left in the background it looked like the app had hung, and the page it
+// loaded in the meantime passed the check, so the second try answered over
+// plain HTTP and the first looked as if it had failed.
+func TestBrowserSearchShowsTheSiteWindow(t *testing.T) {
+	a := testApp(t)
+	panel, ok := a.panel.(*fakePanel)
+	if !ok {
+		t.Fatalf("panel = %T, want the scripted one", a.panel)
+	}
+	if panel.BrowserVisible() {
+		t.Fatal("the site's window is up before anything asked for it")
+	}
+
+	a.session.searchThroughBrowser("极道天魔")
+
+	if !panel.BrowserVisible() {
+		t.Error("the site's window stayed in the background during a browser search")
+	}
+
+	// Once the results are the app's own list, the site's window steps back
+	// instead of covering that list.
+	panel.page.setHTML(`<table><tr><td><a href="/book/1/">极道天魔</a></td><td>x</td><td>滚开</td></tr></table>`)
+	panel.page.finishLoad()
+	if panel.BrowserVisible() {
+		t.Error("the site's window stayed in front over the results it produced")
 	}
 }
 
@@ -656,19 +725,11 @@ func TestMinimumWindowKeepsPrimaryControlsVisible(t *testing.T) {
 	}
 }
 
-// The browser panel carries one button, and it reads the page the user
+// The browser window carries one button, and it reads the page the person
 // reached: the book they found by hand must not need the address field.
-func TestBrowserPanelReadsThePageItShows(t *testing.T) {
+func TestTheBrowserReadsThePageItShows(t *testing.T) {
 	a := testApp(t)
 	*a.session.Input() = "https://www.69shuba.com/book/90028/"
-	a.session.catalog = &BookCatalog{
-		Title:     "苟在武道世界成圣",
-		Author:    "南山南",
-		SourceURL: "https://www.69shuba.com/book/90028/",
-		Chapters:  sampleRefs(3),
-	}
-	a.session.setPhase(PhaseCatalogReady, "目录已就绪，共 3 章。", "")
-	a.showBrowser = true
 	panel := a.panel.(*fakePanel)
 	panel.mu.Lock()
 	panel.loaded = true
@@ -676,7 +737,14 @@ func TestBrowserPanelReadsThePageItShows(t *testing.T) {
 	panel.mu.Unlock()
 	panel.page.setURL("https://www.69shuba.com/book/90028/")
 
-	tt := ui.NewTester(a.view, 1280, 820)
+	b := &browserWindow{}
+	b.setRead(
+		func() { a.session.ReadPanelPage() },
+		func() (PanelState, bool) { return panel.State(), a.session.CanReadPanelPage() },
+		func() {},
+	)
+
+	tt := ui.NewTester(b.draw, 1100, 820)
 	tt.Frame()
 	if !tt.HasText("读取这个目录") {
 		t.Fatalf("no read button; texts: %q", tt.Texts())
@@ -685,13 +753,13 @@ func TestBrowserPanelReadsThePageItShows(t *testing.T) {
 	if !ok {
 		t.Fatal("the read button has no box")
 	}
-	// The button ends the panel's header row: it is inside the window and on
-	// the right half, not floating over the page.
-	if rect.X < 640 || rect.X+rect.W > 1280 {
+	// The button ends the header row: it is on the right of the window, not
+	// floating over the page.
+	if rect.X < 550 || rect.X+rect.W > 1100 {
 		t.Errorf("button box = %+v, want it on the right of the window", rect)
 	}
 
-	// Pressing it reads the page the panel shows.
+	// Pressing it reads the page the browser shows.
 	page := &fakePage{}
 	page.setHTML(`<html><head><meta property="og:novel:book_name" content="新书"/></head><body><ul><li><a href="/txt/90028/1">第一章</a></li></ul></body></html>`)
 	page.setURL("https://www.69shuba.com/book/90028/")
@@ -700,6 +768,22 @@ func TestBrowserPanelReadsThePageItShows(t *testing.T) {
 	tt.Frame()
 	if a.session.Phase() != PhaseParsing && a.session.Phase() != PhaseCatalogReady {
 		t.Errorf("phase = %v after pressing read, want parsing", a.session.Phase())
+	}
+}
+
+// A quit closes every window, and the browser's close is how the app gets past
+// it. Intercepting that close cancelled the quit: the app's window was already
+// gone and the process stayed, with nothing on screen.
+func TestTheBrowserLetsAQuitCloseIt(t *testing.T) {
+	b := &browserWindow{}
+
+	if b.letsCloseGo() {
+		t.Error("closing the browser window on its own would go through, want it put away")
+	}
+
+	b.noteQuit()
+	if !b.letsCloseGo() {
+		t.Error("the browser window kept a quit from closing it")
 	}
 }
 
@@ -732,30 +816,41 @@ func TestTheRateLimitCountdownIsShown(t *testing.T) {
 	}
 }
 
-// The toolbar follows the window's width, not the pane's: at the default
-// 1180pt window the controls keep their names, and only a genuinely narrow
-// window drops them to icons.
-func TestTheToolbarKeepsItsLabelsAtTheDefaultWidth(t *testing.T) {
+// The toolbar's controls are one set: every one of them is the same square of
+// icon, at any window width, and the name follows the pointer rather than
+// sitting on the bar. Sizing them by a label made three controls of two
+// widths, and an icon carrying a word next to one that did not.
+func TestTheToolbarControlsAreOneShape(t *testing.T) {
 	a := testApp(t)
 	if panel, ok := a.panel.(*fakePanel); ok {
 		panel.mu.Lock()
 		panel.loaded = true
 		panel.mu.Unlock()
 	}
-	for _, size := range []struct {
-		w       int
-		compact bool
-	}{{1280, false}, {980, true}} {
-		tt := ui.NewTester(a.view, size.w, 760)
+	// A book screen carries all three: the way to the browser, the history and
+	// the fold of secondary actions.
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters: sampleRefs(20),
+	}
+	a.session.chapters = sampleChapters(2)
+	a.session.setPhase(PhasePaused, "已暂停", "")
+	for _, width := range []int{1280, 980} {
+		tt := ui.NewTester(a.view, width, 760)
 		tt.Frame()
-		rect, ok := tt.Find("历史")
-		if !ok {
-			t.Fatalf("at %dpt there is no history control", size.w)
+		widths := map[string]float32{}
+		for _, label := range []string{"历史", "更多", "浏览器"} {
+			rect, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("at %dpt there is no %s control", width, label)
+			}
+			widths[label] = rect.W
 		}
-		// A compact control is its 28pt icon; a labelled one is wider.
-		if got := rect.W < 40; got != size.compact {
-			t.Errorf("at %dpt the history control is %vpt wide, compact = %v, want %v",
-				size.w, rect.W, got, size.compact)
+		for label, got := range widths {
+			if got < 27 || got > 29 {
+				t.Errorf("at %dpt the %s control is %.0fpt wide, want one 28pt icon square",
+					width, label, got)
+			}
 		}
 	}
 }

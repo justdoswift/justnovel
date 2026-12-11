@@ -26,6 +26,8 @@ type fakePage struct {
 type fakePanel struct {
 	*browserPanel
 	page *fakePage
+	// browserOpen is whether the scripted panel's own window is showing.
+	browserOpen bool
 }
 
 // newFakePanel builds a panel over a scripted page.
@@ -104,11 +106,33 @@ func (p *fakePanel) LoadHTML(ctx context.Context, page string) (string, error) {
 	return p.page.HTML(), nil
 }
 
+// ShowBrowser records that the site's own window came forward.
+func (p *fakePanel) ShowBrowser() {
+	p.mu.Lock()
+	p.browserOpen = true
+	p.mu.Unlock()
+}
+
+// HideBrowser records that the site's own window went away.
+func (p *fakePanel) HideBrowser() {
+	p.mu.Lock()
+	p.browserOpen = false
+	p.mu.Unlock()
+}
+
+// BrowserVisible is whether the scripted panel's own window is showing.
+func (p *fakePanel) BrowserVisible() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.browserOpen
+}
+
 // State is what the view reads.
 func (p *fakePanel) State() PanelState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return PanelState{Status: p.status, Title: p.title, Loading: p.loading, Loaded: p.loaded}
+	return PanelState{Status: p.status, Title: p.title, Loading: p.loading,
+		Loaded: p.loaded, Manual: p.manual}
 }
 
 // finishLoad reports that the page settled, which fires the load handler the

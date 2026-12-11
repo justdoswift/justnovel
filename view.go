@@ -30,8 +30,8 @@ var (
 	// the white field of the work column reads as a sheet laid on it.
 	ground      = ui.Hex("#f4f3f1")
 	contentBg   = ui.Hex("#ffffff")
-	fill        = ui.Hex("#f2f2f7")
-	fillStrong  = ui.Hex("#e8e8ed")
+	fill        = ui.Hex("#e9e8ea")
+	fillStrong  = ui.Hex("#dedde0")
 	textMain    = ui.Hex("#1d1d1f")
 	textSoft    = ui.Hex("#6e6e73")
 	textFaint   = ui.Hex("#86868b")
@@ -114,6 +114,9 @@ var (
 	iconHistory = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2.2 1.4"/></svg>`))
 	iconGlobe   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8"/><path d="M8 2.4c1.7 1.6 2.6 3.5 2.6 5.6S9.7 12 8 13.6C6.3 12 5.4 10.1 5.4 8S6.3 4 8 2.4z"/></svg>`))
 	iconMore    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.2" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.8" cy="8" r="1.2"/></svg>`))
+	iconPause   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="4.4" y="3.4" width="2.6" height="9.2" rx="0.8"/><rect x="9" y="3.4" width="2.6" height="9.2" rx="0.8"/></svg>`))
+	iconStop    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.4"/></svg>`))
+	iconPlay    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M5.4 3.6v8.8a0.6 0.6 0 0 0 0.9 0.5l7-4.4a0.6 0.6 0 0 0 0-1L6.3 3.1a0.6 0.6 0 0 0-0.9 0.5z"/></svg>`))
 )
 
 // view draws the window: the library on the left, the work on the right, as
@@ -165,62 +168,72 @@ func (a *app) toolbar(c *ui.Context) {
 	ui.Column(c).Shrink(0).Children(func() {
 		ui.Row(c).Height(toolbarHeight).Padding(0, 20, 0, left+8).
 			Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
-			if a.backAvailable() {
-				a.toolbarIconButton(c, iconBack, "返回", textSoft, true, false, a.goBack)
-			} else {
-				a.seal(c, 20)
-			}
+			// The title takes the bar's whole width and draws its two lines in
+			// the middle, so it is centred on the window whatever the controls
+			// at either end are, and the drag area covers the rest of the bar.
+			ui.Row(c).Grow(1).MinWidth(0).Gap(2).AlignItems(ui.Center).Children(func() {
+				if !a.backAvailable() {
+					a.seal(c, 20)
+				}
+			})
 
 			a.toolbarTitle(c, narrow)
 
-			ui.Row(c).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(2).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				// The site's page is a second way into the same work, so its
-				// toggle sits beside the title rather than in the menu: a
-				// page a search left behind must be reachable again.
-				if a.panel != nil && a.panel.State().Loaded {
+				// control sits beside the title rather than in the menu: the
+				// browser window a search left behind must be reachable again.
+				if a.panel != nil {
 					label := "浏览器"
-					if a.panelVisible() {
+					open := a.browserOpen()
+					if open {
 						label = "收起浏览器"
 					}
-					a.toolbarIconButton(c, iconGlobe, label, textSoft, narrow, a.panelVisible(),
-						func() { a.showBrowser = !a.panelVisible() })
+					a.toolbarIconButton(c, iconGlobe, label, textSoft, open,
+						func() {
+							if open {
+								a.panel.HideBrowser()
+								return
+							}
+							a.panel.ShowBrowser()
+						})
 				}
+				a.toolbarIconButton(c, iconHistory, "历史", textSoft, false, a.openHistory)
 				if a.footerHasMenu() && !a.sheetOpen() {
 					a.moreMenu(c)
 				}
-				a.toolbarIconButton(c, iconHistory, "历史", textSoft, narrow, false, a.openHistory)
 			})
 		})
-		ui.Box(c).Height(1).Shrink(0).Background(separator)
 	})
 }
 
 // backAvailable reports whether there is a screen behind this one.
 func (a *app) backAvailable() bool {
 	s := a.session
-	return s.Catalog() != nil || len(s.Hits()) > 0 || a.panelVisible()
+	return s.Catalog() != nil || len(s.Hits()) > 0 || a.session.WantsPanel()
 }
 
 // goBack returns to the empty library, leaving the run alone: a download that
 // is in flight keeps going, and its outcome is on the shelf when it is done.
 func (a *app) goBack() {
-	if a.panelVisible() {
-		a.showBrowser = false
-		return
-	}
 	a.session.Back()
 }
 
 // toolbarTitle is the window's subject: the book's name and the one line under
 // it that says where it came from, or the app's own name when nothing is open.
+//
+// It sits in the middle of the bar, not after whatever is on the left: the
+// title is what the window is about, and a title that shifts with the length of
+// the address behind it never reads as centred.
 func (a *app) toolbarTitle(c *ui.Context, narrow bool) {
 	title, subtitle := a.screenTitle()
 
-	ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Gap(1).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(textMain).
-			MaxLines(1).Tooltip(title)
+			TextAlign(ui.Center).MaxLines(1).Tooltip(title)
 		if subtitle != "" && !narrow {
-			ui.Text(c, subtitle).FontSize(11).TextColor(textSoft).MaxLines(1)
+			ui.Text(c, subtitle).FontSize(11).TextColor(textSoft).
+				TextAlign(ui.Center).MaxLines(1)
 		}
 	})
 }
@@ -239,13 +252,15 @@ func (a *app) sheetOpen() bool {
 	return a.showExport || a.showHistory || a.showChapters || a.pendingStop || a.pendingDelete
 }
 
-// screenTitle names what the window is showing: the book, the search, the
-// site's page, or the empty library.
+// screenTitle names what the window is showing: the book, the search, or the
+// empty library.
+//
+// It never names the site's page, even while the browser window is up: that
+// window has its own title bar, and this window's subject stays the work it
+// shows beside it.
 func (a *app) screenTitle() (title, subtitle string) {
 	s := a.session
 	switch {
-	case a.panelVisible():
-		return "浏览器", s.Source().Name
 	case len(s.Hits()) > 0:
 		query := trimParagraph(*s.Input())
 		return "搜索结果", fmt.Sprintf("「%s」", query)
@@ -258,7 +273,7 @@ func (a *app) screenTitle() (title, subtitle string) {
 		parts = append(parts, s.Source().Name)
 		return catalog.Title, strings.Join(parts, " · ")
 	default:
-		return "书库", "把网络小说下载成 EPUB"
+		return "书库", "下载网络小说为 EPUB"
 	}
 }
 
@@ -273,15 +288,17 @@ func clickableRow(e ui.Element, label string, action func()) ui.Element {
 		OnShortcut(0, ui.KeySpace, action)
 }
 
-// toolbarIconButton is a toolbar control of a drawn icon and a short label,
-// as the history and browser controls in the window's toolbar. It is a real
-// button, so it takes the keyboard focus and assistive technology finds it.
-func (a *app) toolbarIconButton(c *ui.Context, icon *ui.SVG, label string, color ui.Color, compact, active bool, action func()) {
-	b := ui.Button(c, "").Label(label).FontSize(12).Height(28).Padding(0, 8).Radius(6).
-		Background(ui.Transparent).Border(0, ui.Transparent)
-	if compact {
-		b.Width(28).Padding(0)
-	}
+// toolbarControl is the look of a control in the window's toolbar: one drawn
+// icon on a tint while it is active or under the pointer, with its name
+// following the pointer rather than sitting on the bar. Three controls of two
+// widths, one of them carrying a word, read as three unrelated things; one
+// square of icon each reads as the one set they are.
+//
+// The label is still the control's accessible name, so the drawing is the only
+// thing that is gone.
+func (a *app) toolbarControl(c *ui.Context, icon *ui.SVG, label string, color ui.Color, active bool) ui.Element {
+	b := ui.Button(c, "").Label(label).FontSize(12).Height(28).Width(28).Padding(0).Radius(6).
+		Background(ui.Transparent).Border(0, ui.Transparent).Tooltip(label)
 	if active {
 		b.Background(selection)
 		color = accentText
@@ -291,20 +308,60 @@ func (a *app) toolbarIconButton(c *ui.Context, icon *ui.SVG, label string, color
 	} else if b.Hovered() {
 		b.Background(fill)
 	}
+	b.Transition(hoverTransition)
 	b.Children(func() {
-		if compact {
-			// The label stays as the button's accessible name; only the
-			// drawing drops it.
-			ui.Icon(c, icon).Size(14, 14).TextColor(color)
-			return
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(13, 13).TextColor(color)
-			ui.Text(c, label).FontSize(12).TextColor(color)
-		})
+		ui.Icon(c, icon).Size(14, 14).TextColor(color)
 	})
-	if b.Clicked() {
+	return b
+}
+
+// toolbarIconButton is a toolbar control that does one thing when pressed. It
+// is a real button, so it takes the keyboard focus and assistive technology
+// finds it.
+func (a *app) toolbarIconButton(c *ui.Context, icon *ui.SVG, label string, color ui.Color, active bool, action func()) {
+	if a.toolbarControl(c, icon, label, color, active).Clicked() {
 		action()
+	}
+}
+
+// screenTransition is how one screen gives way to the next: it comes up a
+// little and fades in, and the one it replaces fades away without moving, so
+// two screens never slide past each other in opposite directions and read as a
+// carousel the app does not have.
+var screenTransition = ui.ElementTransition{
+	Animation: &ui.Snappy,
+	Enter:     &ui.Motion{Y: 10},
+	Exit:      &ui.Motion{Y: -6, Opacity: 0},
+	// The screen going leaves in a tenth of a second, not over a spring's
+	// whole settle: with AfterExits, the incoming screen waits for it, and a
+	// slow exit is a pause with nothing on screen rather than a handover.
+	ExitDuration: 110 * time.Millisecond,
+	// One at a time: a screen that stayed while the next came in over it read
+	// as two states of the app at once, which is exactly what a workbench
+	// must not show.
+	AfterExits: true,
+}
+
+// hoverTransition warms a control's tint under the pointer over a frame or
+// two. A fill that switched on read as a hard cut next to a page that moves,
+// and the pointer crossing a table of rows flashed as a strobe.
+var hoverTransition = ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond}
+
+// bookRowTransition is how one row of a list of books arrives, and how it
+// answers the pointer: a short step up as it lands, each row a moment after
+// the one above it, and then its tint warming rather than switching on.
+//
+// The stagger is capped at eight rows so that a list of twenty is readable
+// within a fifth of a second, and the rows leave at once (ExitDelay), because
+// a new search replaces the page rather than stacking a second one on it.
+func bookRowTransition(i int) ui.ElementTransition {
+	land := ui.Snappy
+	land.Delay = time.Duration(min(i, 8)) * 18 * time.Millisecond
+	return ui.ElementTransition{
+		Animation: &land,
+		Colors:    true,
+		Enter:     &ui.Motion{Y: 6, Opacity: 1},
+		ExitDelay: -1,
 	}
 }
 
@@ -322,24 +379,49 @@ func (a *app) work(c *ui.Context) {
 			// measure stops meaning anything. Its default shrink keeps a
 			// narrow window from clipping the column.
 			ui.Column(c).Width(measure).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				switch {
-				case a.panelVisible():
-					a.pageScreen(c)
-				case a.session.Catalog() != nil:
-					a.bookScreen(c)
-				case a.session.Phase() == PhaseParsing || a.session.Phase() == PhaseSearching:
-					a.waitScreen(c)
-				case len(a.session.Hits()) > 0:
-					a.resultsScreen(c)
-				default:
-					a.shelfScreen(c)
-				}
+				// Keyed by which screen it is, so the window can tell one from
+				// the next and move between them instead of cutting.
+				ui.Column(c).Key(a.screenName()).Fill().Transition(screenTransition).
+					Children(func() {
+						switch {
+						case a.session.Catalog() != nil:
+							a.bookScreen(c)
+						case a.session.Phase() == PhaseParsing || a.session.Phase() == PhaseSearching:
+							a.waitScreen(c)
+						case a.session.WantsPanel() && !a.browserOpen():
+							a.browserScreen(c)
+						case len(a.session.Hits()) > 0:
+							a.resultsScreen(c)
+						default:
+							a.shelfScreen(c)
+						}
+					})
 			})
 		})
 		// The footer carries the run's state and the actions that move it,
 		// so the screen above never has to explain itself twice.
 		a.footer(c)
 	})
+}
+
+// screenName is which screen the window shows, as a key the transition can
+// tell apart: two books are two screens, so opening another book moves rather
+// than redrawing the same one in place.
+func (a *app) screenName() string {
+	s := a.session
+	switch {
+	case s.Catalog() != nil:
+		return "book:" + s.Catalog().SourceURL
+	case s.Phase() == PhaseParsing:
+		return "wait:parsing"
+	case s.Phase() == PhaseSearching:
+		return "wait:searching"
+	case s.WantsPanel() && !a.browserOpen():
+		return "browser"
+	case len(s.Hits()) > 0:
+		return "results"
+	}
+	return "shelf"
 }
 
 // kicker is the small letter-spaced label over a screen, naming what the
@@ -374,7 +456,7 @@ func (a *app) shelfScreen(c *ui.Context) {
 		ui.Column(c).AlignItems(ui.Center).Gap(0).Children(func() {
 			screenTitleText(c, "下载一本新书")
 			ui.Box(c).Height(12).Shrink(0)
-			ui.Text(c, "粘贴 69 书吧、飘天文学或思兔的书籍页、目录页地址。").
+			ui.Text(c, "粘贴书籍页或目录页地址。").
 				FontSize(13).TextColor(textSoft).TextAlign(ui.Center).LineHeight(1.6)
 		})
 
@@ -389,7 +471,7 @@ func (a *app) shelfScreen(c *ui.Context) {
 
 		if len(records) == 0 {
 			ui.Box(c).Height(22).Shrink(0)
-			ui.Text(c, "还没有下载记录。第一本书出现在这里，之后可以随时重新导出。").
+			ui.Text(c, "下载的书会出现在这里。").
 				FontSize(12).TextColor(textFaint).TextAlign(ui.Center)
 			ui.Spacer(c)
 			return
@@ -426,15 +508,18 @@ func (a *app) startField(c *ui.Context, focus bool) {
 	if field.Hovered() || field.Focused() {
 		field.Border(1, selectionStroke)
 	}
+	// The edge deepens under the pointer rather than snapping on, as the
+	// field is the one control a person aims at.
+	field.Transition(hoverTransition)
 }
 
 // startPlaceholder says what the field takes on this screen: no address while
 // a book is open, because Enter would only reopen it.
 func (a *app) startPlaceholder() string {
 	if a.session.Catalog() != nil {
-		return "粘贴下一本书的目录页地址，或输入书名搜索"
+		return "粘贴目录页地址，或输入书名"
 	}
-	return "粘贴目录页地址，或输入书名搜索"
+	return "粘贴目录页地址，或输入书名"
 }
 
 // shelfList is the downloaded books, as rows of the same table the run's log
@@ -451,18 +536,28 @@ func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
 
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Children(func() {
-				for _, record := range records {
+				for i, record := range records {
 					record := record
+					// A record the run did not finish opens where it stopped:
+					// the person's next step on it is to carry on, and the
+					// history sheet is where they go for anything else.
 					row := clickableRow(ui.Row(c).Height(44).Gap(10).
-						AlignItems(ui.Center), record.Title, func() { a.openHistoryRecord(record.ID) })
+						AlignItems(ui.Center), record.Title, func() { a.openRecent(record) })
 					if row.Hovered() {
 						row.Background(fill)
 					}
+					row.Transition(bookRowTransition(i))
 					row.Children(func() {
 						ui.Text(c, record.Title).FontSize(13).TextColor(textMain).
 							Grow(1).MaxLines(1)
-						ui.Text(c, completeLabelFor(record.Downloaded, record.TotalChapters)).
-							FontSize(11).TextColor(textFaint).FontFeatures("tnum")
+						if record.CanResume() {
+							ui.Textf(c, "%d / %d", record.ReadChapters, record.TotalChapters).
+								FontSize(11).TextColor(accentText).FontFeatures("tnum")
+							ui.Text(c, "继续").FontSize(11).TextColor(accentText)
+						} else {
+							ui.Text(c, completeLabelFor(record.Downloaded, record.TotalChapters)).
+								FontSize(11).TextColor(textFaint).FontFeatures("tnum")
+						}
 						ui.Text(c, record.UpdatedAt.Format("01-02")).
 							FontSize(11).TextColor(textFaint).FontFeatures("tnum")
 					})
@@ -486,7 +581,7 @@ func (a *app) waitScreen(c *ui.Context) {
 				TextAlign(ui.Center).MaxLines(3).LineHeight(1.6)
 			if a.session.WantsPanel() {
 				ui.Box(c).Height(10).Shrink(0)
-				ui.Text(c, "站点要验证时，在下面的页面里完成。").
+				ui.Text(c, "站点要验证时，在浏览器窗口里完成。").
 					FontSize(12).TextColor(textFaint).TextAlign(ui.Center)
 			}
 		})
@@ -523,13 +618,14 @@ func (a *app) resultsScreen(c *ui.Context) {
 
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Children(func() {
-				for _, hit := range hits {
+				for i, hit := range hits {
 					hit := hit
 					row := clickableRow(ui.Row(c).Height(48).Gap(10).
 						AlignItems(ui.Center), "打开 "+hit.Title, func() { a.session.pickHit(hit) })
 					if row.Hovered() {
 						row.Background(fill)
 					}
+					row.Transition(bookRowTransition(i))
 					row.Children(func() {
 						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 							ui.Text(c, hit.Title).FontSize(13).TextColor(textMain).MaxLines(1)
@@ -601,14 +697,19 @@ func (a *app) metric(c *ui.Context) {
 		width, _ := c.Size()
 		wide := width >= 900
 		count := func() {
+			// The count rolls up as chapters land, digit by digit, so a run
+			// that is working reads as working even between two frames of the
+			// log.
 			ui.Text(c, itoa(snap.Completed)).FontSize(42).FontWeight(700).
-				TextColor(textMain).FontFeatures("tnum").LetterSpacing(-1)
+				TextColor(textMain).FontFeatures("tnum").LetterSpacing(-1).
+				ContentTransition(ui.ContentTransition{Numeric: true})
 			ui.Textf(c, "/ %d 章", snap.Total).FontSize(15).TextColor(textSoft).
 				FontFeatures("tnum")
 		}
 		percent := func() {
 			ui.Textf(c, "%.2f%%", pct).FontSize(38).FontWeight(700).
-				TextColor(accent).FontFeatures("tnum").LetterSpacing(-1)
+				TextColor(accent).FontFeatures("tnum").LetterSpacing(-1).
+				ContentTransition(ui.ContentTransition{Numeric: true})
 		}
 		if wide {
 			ui.Row(c).AlignItems(ui.Baseline).Gap(8).Children(func() {
@@ -624,8 +725,10 @@ func (a *app) metric(c *ui.Context) {
 		}
 
 		ui.Box(c).Height(14).Shrink(0)
-		ui.Progress(c, snap.Fraction()).Height(6).Radius(3).
-			Background(progressBg).TextColor(barColor)
+		// The bar glides to the new fraction instead of snapping: a chapter
+		// that lands every few seconds would otherwise show as a step, and a
+		// step reads as a stall followed by a jump.
+		a.progressBar(c, snap.Fraction(), barColor)
 
 		ui.Box(c).Height(12).Shrink(0)
 		// The three facts answer "where is it": the chapter in hand, how
@@ -656,6 +759,27 @@ func (a *app) metric(c *ui.Context) {
 	})
 }
 
+// progressBar is the run's one bar: its track on the paper, its fill in the
+// run's own colour, and its width on a spring so that a chapter landing reads
+// as the bar moving rather than as the bar being redrawn somewhere else.
+func (a *app) progressBar(c *ui.Context, fraction float64, color ui.Color) {
+	bar := ui.Box(c).Height(6).Radius(3).Background(progressBg).Clip()
+	width := bar.AnimateTo("fill", float32(fraction), ui.Animation{
+		Spring: ui.SpringOptions{Duration: 380 * time.Millisecond, Bounce: 0},
+	})
+	bar.Transition(ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond})
+	bar.Children(func() {
+		// Grow(1) on a width that the spring sets: the fill keeps its own
+		// box, and only its width is animated, so the rounded ends stay right
+		// at every point on the way.
+		ui.Box(c).WidthPercent(width * 100).Height(6).Background(color).Radius(3)
+	})
+	// Assistive technology reads the bar as the progress it is, whatever the
+	// spring is doing on the way.
+	bar.Role(ui.RoleProgress).Label("下载进度").
+		Range(0, 1, fraction)
+}
+
 // runKicker names the run in the machine's own voice, in the same small caps
 // as the screens around it.
 func (a *app) runKicker() string {
@@ -684,7 +808,8 @@ func (a *app) catalogHead(c *ui.Context, catalog *BookCatalog) {
 		ui.Box(c).Height(12).Shrink(0)
 		ui.Row(c).AlignItems(ui.Baseline).Gap(8).Children(func() {
 			ui.Text(c, itoa(len(catalog.Chapters))).FontSize(42).FontWeight(700).
-				TextColor(textMain).FontFeatures("tnum").LetterSpacing(-1)
+				TextColor(textMain).FontFeatures("tnum").LetterSpacing(-1).
+				ContentTransition(ui.ContentTransition{Numeric: true})
 			ui.Text(c, "章待下载").FontSize(15).TextColor(textSoft)
 			ui.Spacer(c)
 			if has := len(a.session.Chapters()); has > 0 {
@@ -698,58 +823,100 @@ func (a *app) catalogHead(c *ui.Context, catalog *BookCatalog) {
 	})
 }
 
-// panelVisible reports whether the site's page is in front. The session says
-// when a human is needed; the window's own toggle can only put it away, never
-// bring it back on its own.
-func (a *app) panelVisible() bool {
-	if a.session.WantsPanel() {
-		return true
+// browserOpen reports whether the site's page is on screen in its own window.
+//
+// The page is not part of this window any more: it is a separate browser the
+// person opens, moves beside the app or puts away, and the app's screen stays
+// the work while it does. What this window keeps is the way back to it.
+func (a *app) browserOpen() bool {
+	if p, ok := a.panel.(interface{ BrowserVisible() bool }); ok {
+		return p.BrowserVisible()
 	}
-	return a.showBrowser && a.panel != nil && a.panel.State().Loaded
+	return false
 }
 
-// pageScreen is the site's own page: the one screen where a person works in
-// the site instead of in the app, so the page gets the window's body and the
-// toolbar carries the one action that turns what they found into a catalog.
-func (a *app) pageScreen(c *ui.Context) {
-	var state PanelState
-	if a.panel != nil {
-		state = a.panel.State()
+// browserState is the page's state, or an empty one when the app has no
+// browser at all.
+func (a *app) browserState() PanelState {
+	if a.panel == nil {
+		return PanelState{}
 	}
+	return a.panel.State()
+}
 
-	ui.Column(c).Fill().Children(func() {
-		// The page's own header is a quiet line on the paper, not a second
-		// toolbar: the window's toolbar already says "浏览器 / 69 书吧", so
-		// this row carries only what that line cannot — the page's title and
-		// the one thing to do with it.
-		ui.Row(c).Height(38).Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconGlobe).Size(12, 12).TextColor(textFaint).Shrink(0)
-			// The window's toolbar already names the site; this line names the
-			// page inside it, and stays empty until there is a page to name
-			// rather than echoing the site name twice.
-			if title := state.Title; title != "" {
-				ui.Text(c, title).FontSize(12).TextColor(textSoft).
-					Grow(1).MinWidth(0).MaxLines(1).Tooltip(title)
-			} else {
-				ui.Box(c).Grow(1)
+// browserScreen is what the app's window says while the site's page is open in
+// another window: which page, whether it needs the person, how to put it away
+// and how to read it.
+//
+// It is a status, not a copy of the browser: two pages of the same site, one in
+// each window, would be two browsers holding two sets of cookies, and the check
+// the person passed in one would not count in the other.
+func (a *app) browserScreen(c *ui.Context) {
+	state := a.browserState()
+
+	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(40, 32, 40, 32).Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(0).Children(func() {
+			ui.Column(c).Size(44, 44).Radius(12).Background(fill).Shrink(0).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, iconGlobe).Size(20, 20).TextColor(textSoft)
+			})
+			ui.Box(c).Height(20).Shrink(0)
+			kicker(c, "BROWSER")
+			ui.Box(c).Height(12).Shrink(0)
+			title := state.Title
+			if title == "" {
+				title = "站点页面在浏览器窗口里"
 			}
-			if status := panelStatus(state); status != "" {
-				ui.Text(c, status).FontSize(11).TextColor(textFaint).MaxLines(1)
+			ui.Text(c, title).FontSize(17).FontWeight(600).TextColor(textMain).
+				TextAlign(ui.Center).MaxLines(2).Tooltip(title)
+			ui.Box(c).Height(10).Shrink(0)
+			ui.Text(c, "在浏览器窗口里找到这本书并打开完整目录，然后回来读取它。").
+				FontSize(13).TextColor(textSoft).TextAlign(ui.Center).
+				MaxLines(3).LineHeight(1.6)
+
+			if status := a.pageNotice(state); status != "" {
+				ui.Box(c).Height(14).Shrink(0)
+				ui.Text(c, status).FontSize(12).TextColor(a.pageNoticeColor(state)).
+					TextAlign(ui.Center).MaxLines(2)
 			}
-			if state.Loaded && a.session.CanReadPanelPage() {
-				a.tintedPill(c, "读取这个目录", a.session.ReadPanelPage)
-			}
-		})
-		// The page is a card inset on the paper, the same corner and edge as
-		// the sheets: a web view drawn flush to the window edges reads as a
-		// screenshot pasted over the app rather than as the app's page.
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, 12, 12, 12).Children(func() {
-			ui.Column(c).Grow(1).MinHeight(0).Clip().Radius(8).Border(1, separator).
-				Children(func() {
-					a.panelSlot(c)
-				})
+
+			ui.Box(c).Height(24).Shrink(0)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				// The one action of this screen brings the browser back, which
+				// is where the person's next step is.
+				ui.PrimaryButton(c, "显示浏览器").FontSize(13).Height(34).Padding(0, 20).
+					Radius(17).OnClick(a.panel.ShowBrowser)
+				if state.Loaded && a.session.CanReadPanelPage() {
+					textButton(c, "读取当前页面", a.session.ReadPanelPage)
+				}
+			})
 		})
 	})
+}
+
+// pageNotice is what the screen says under the page's name: the site's demand
+// while it is waiting for a person, and nothing while it is fine.
+func (a *app) pageNotice(state PanelState) string {
+	if state.Manual {
+		return "站点需要验证：在浏览器窗口里完成验证后，回来读取目录。"
+	}
+	if state.LastError != "" {
+		return firstLine(state.LastError)
+	}
+	if state.Loading {
+		return "页面正在加载。"
+	}
+	return ""
+}
+
+func (a *app) pageNoticeColor(state PanelState) ui.Color {
+	if state.LastError != "" {
+		return dangerText
+	}
+	if state.Manual {
+		return warningText
+	}
+	return textSoft
 }
 
 // panelStatus is what the page's header says beside its name: nothing while
@@ -765,27 +932,6 @@ func panelStatus(state PanelState) string {
 		return "加载中…"
 	}
 	return ""
-}
-
-// panelSlot places the site's web view. It is the only place that does: the
-// old view placed the same web view twice when a search was running with the
-// panel hidden, and two placements of one web view is undefined.
-func (a *app) panelSlot(c *ui.Context) {
-	if a.panel == nil || a.panel.WebView() == nil {
-		ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, "浏览器会话不可用。").FontSize(13).TextColor(textSoft)
-		})
-		return
-	}
-	if a.panelVisible() {
-		ui.WebView(c, a.panel.WebView()).Grow(1).MinHeight(0)
-		return
-	}
-	// Hidden but placed: a web view that is not in the tree never loads
-	// anything, and both searching and reading a catalog go through it.
-	ui.Box(c).Absolute().Top(0).Left(0).Size(2, 2).Opacity(0.01).Children(func() {
-		ui.WebView(c, a.panel.WebView()).Size(2, 2)
-	})
 }
 
 // logTable is the run's record: the same rows the shelf uses, with a status
@@ -861,7 +1007,10 @@ func (a *app) logRow(c *ui.Context, line LogLine) {
 		}
 	}
 
-	ui.Row(c).Height(logRowH).Gap(9).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(logRowH).Gap(9).AlignItems(ui.Center).
+		// A row arrives as it is written, from just below its place, so the
+		// tape reads as growing rather than as a line appearing in it.
+		Transition(logRowTransition).Children(func() {
 		ui.Icon(c, icon).Size(12, 12).TextColor(markColor).Shrink(0)
 		ui.Text(c, line.At.Format("15:04:05")).FontSize(11).
 			TextColor(textFaint).Width(56).FontFeatures("tnum").Shrink(0)
@@ -916,14 +1065,7 @@ func railTitle(phase Phase) string {
 // footer: the window has one menu, so a command is always in the same place.
 func (a *app) moreMenu(c *ui.Context) {
 	s := a.session
-	b := ui.Button(c, "").Label("更多").FontSize(12).Height(28).Width(28).
-		Padding(0).Radius(7).Background(ui.Transparent).Border(0, ui.Transparent)
-	if b.Hovered() {
-		b.Background(fill)
-	}
-	b.Children(func() {
-		ui.Icon(c, iconMore).Size(14, 14).TextColor(textSoft)
-	})
+	b := a.toolbarControl(c, iconMore, "更多", textSoft, false)
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		if s.phase == PhaseFinished && s.LastSaved() != "" {
 			if m.Item("在访达中显示").Chosen() {
@@ -974,27 +1116,34 @@ func (a *app) footer(c *ui.Context) {
 		ui.Box(c).Height(1).Shrink(0).Background(fieldBorder)
 		ui.Row(c).Height(footerHeight).Padding(0, 20).Gap(12).AlignItems(ui.Center).
 			Children(func() {
+				// The way back sits at the window's own corner, under the
+				// content it goes back from: beside the title it was a control
+				// in the middle of the bar, and the bar's one job is to say
+				// which book this is.
+				if a.backAvailable() {
+					iconButton(c, iconBack, "返回", textSoft, a.goBack)
+				}
 				a.footerStatus(c)
 
 				ui.Spacer(c)
 
 				if s.CanSkip() {
-					a.textButton(c, "跳过当前章", s.skipChapter)
+					textButton(c, "跳过当前章", s.skipChapter)
 				}
 				switch {
 				case s.CanPause():
-					a.textButton(c, "暂停", s.pauseDownload)
-					a.textButton(c, "停止下载", a.askStop)
+					iconButton(c, iconPause, "暂停", textSoft, s.pauseDownload)
+					iconButton(c, iconStop, "停止下载", textSoft, a.askStop)
 				case s.CanResume():
-					a.textButton(c, "停止", a.askStop)
+					iconButton(c, iconStop, "停止下载", textSoft, a.askStop)
 					a.primaryPill(c, "继续下载", s.resumeDownload)
 				case s.CanStart():
 					a.primaryPill(c, "开始下载", s.startDownload)
 				case s.phase == PhaseFinished && len(s.Chapters()) > 0:
-					a.textButton(c, "打开文件夹", a.revealSaved)
+					textButton(c, "打开文件夹", a.revealSaved)
 					a.primaryPill(c, "再导出一份", a.openExportDialog)
 				case s.CanExport():
-					a.textButton(c, "导出已下载", a.openExportDialog)
+					textButton(c, "导出已下载", a.openExportDialog)
 					if s.CanStart() {
 						a.primaryPill(c, "开始下载", s.startDownload)
 					}
@@ -1005,6 +1154,10 @@ func (a *app) footer(c *ui.Context) {
 
 // footerStatus is the sentence at the leading edge: the run's warning, or how
 // it ended, or what the window is waiting for.
+//
+// A run in progress says nothing here: the instrument above it already counts
+// the chapters in the one place a number belongs, and repeating the count in
+// the corner made the footer read as a second, smaller report of the same run.
 func (a *app) footerStatus(c *ui.Context) {
 	s := a.session
 
@@ -1027,7 +1180,7 @@ func (a *app) footerStatus(c *ui.Context) {
 
 	switch s.phase {
 	case PhaseIdle:
-		ui.Text(c, "仅抓取你有权访问的公开页面").FontSize(11).
+		ui.Text(c, "只抓取公开页面").FontSize(11).
 			TextColor(textFaint).MaxLines(1)
 	case PhaseCatalogReady:
 		// The catalog head above the log already says the count and the
@@ -1044,6 +1197,10 @@ func (a *app) footerStatus(c *ui.Context) {
 			return
 		}
 		ui.Text(c, "已导出").FontSize(12).TextColor(textSoft)
+	case PhaseDownloading, PhaseBuilding:
+		// The instrument above is the report: its own count, its own pace and
+		// its own chapter. Nothing in the corner repeats it.
+		return
 	default:
 		ui.Text(c, a.railDetail()).FontSize(12).TextColor(textSoft).
 			MaxLines(1).Grow(1).MinWidth(0)
@@ -1067,13 +1224,34 @@ func (a *app) footerHasMenu() bool {
 }
 
 // textButton is a secondary action: a word that takes a face only while the
-// pointer is on it, so the footer keeps one filled button.
-func (a *app) textButton(c *ui.Context, label string, action func()) {
+// pointer is on it, so the footer keeps one filled button. It is a plain
+// function because the browser window, which has no app of its own, draws one
+// too.
+func textButton(c *ui.Context, label string, action func()) {
 	b := ui.Button(c, label).FontSize(12).Height(30).Padding(0, 12).Radius(8).
 		Shrink(0).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
 	if b.Hovered() {
 		b.Background(fill)
 	}
+	b.Transition(hoverTransition)
+	if b.Clicked() {
+		action()
+	}
+}
+
+// iconButton is the footer's icon-only action: the same 16pt drawing on the
+// same tint, with its name following the pointer. A footer of words next to a
+// toolbar of icons read as two different windows.
+func iconButton(c *ui.Context, icon *ui.SVG, label string, color ui.Color, action func()) {
+	b := ui.Button(c, "").Label(label).Height(28).Width(28).Padding(0).Radius(7).
+		Shrink(0).Background(ui.Transparent).Border(0, ui.Transparent).Tooltip(label)
+	if b.Hovered() {
+		b.Background(fill)
+	}
+	b.Transition(hoverTransition)
+	b.Children(func() {
+		ui.Icon(c, icon).Size(14, 14).TextColor(color)
+	})
 	if b.Clicked() {
 		action()
 	}
@@ -1082,18 +1260,20 @@ func (a *app) textButton(c *ui.Context, label string, action func()) {
 // primaryPill is the footer's one filled action.
 func (a *app) primaryPill(c *ui.Context, label string, action func()) {
 	ui.PrimaryButton(c, label).FontSize(13).Height(32).Padding(0, 18).Radius(16).
-		Shrink(0).OnClick(action)
+		Shrink(0).Transition(hoverTransition).OnClick(action)
 }
 
-// tintedPill is a page-level action that must stay subordinate to the
-// footer's filled button: blue words on a tint, the same face as an active
-// toolbar control rather than a second primary.
-func (a *app) tintedPill(c *ui.Context, label string, action func()) {
+// tintedPill is a page-level action that must stay subordinate to the window's
+// filled button: blue words on a tint, the same face as an active toolbar
+// control rather than a second primary. It is a plain function because the
+// browser window, which has no app of its own, draws one too.
+func tintedPill(c *ui.Context, label string, action func()) {
 	b := ui.Button(c, label).FontSize(12).Height(26).Padding(0, 12).Radius(13).
 		Shrink(0).Background(selection).Border(0, ui.Transparent).TextColor(accentText)
 	if b.Hovered() {
 		b.Background(selectionStrong)
 	}
+	b.Transition(hoverTransition)
 	b.OnClick(action)
 }
 
@@ -1181,22 +1361,123 @@ func (a *app) etaLabel(snap *Progress) string {
 // at the bottom and shadowed only where it hangs free.
 func (a *app) sheet(c *ui.Context, open *bool, fn func()) {
 	ui.DialogBase(c, open, func(backdrop, sheet ui.Element) {
+		// A sheet slides out from under the toolbar, the way the system's do,
+		// and goes back the same way: it is attached at the top, so only its
+		// own height moves.
+		sheet.Transition(sheetTransition)
 		// The sheet's flat top edge sits exactly on the chrome's hairline, so
 		// it reads as sliding out from under the toolbar rather than as a
-		// card floating in the middle of the window. The inset matches the
-		// sidebar, so the sheet centres in the content instead of hanging
-		// over the source list.
+		// card floating in the middle of the window.
 		backdrop.Background(ui.Transparent).
 			Justify(ui.Start).AlignItems(ui.Center).
 			Padding(toolbarHeight+1, 16, 0, 16)
 		// A sheet covers lists and logs, so it is an opaque reading surface:
 		// glass here would let the text behind ghost through the form. The
-		// downward shadow alone lifts it off the content.
-		sheet.Background(contentBg).Padding(24).Radius(0, 0, 16, 16).
-			Shadow(0, 18, 44, -12, sheetShadow)
+		// shadow falls downward alone, the way the system's sheets cast it,
+		// because the top edge is attached and cannot cast one.
+		sheet.Background(contentBg).Padding(22, 24, 20, 24).Radius(0, 0, 14, 14).
+			Shadow(0, 21, 40, -12, sheetShadow)
 		fn()
 	})
 }
+
+// card lays a dialog out as a card in the middle of the window over a dimmed
+// backdrop, which is what a window of this app's kind does with a panel of
+// reading: a sheet hanging under the toolbar reads as part of the chrome until
+// it is long, and a long one then hangs over the page like a dropped blind.
+//
+// The shadow falls all round, because a card is attached to nothing.
+func (a *app) card(c *ui.Context, open *bool, width float32, fn func()) {
+	ui.DialogBase(c, open, func(backdrop, card ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.18)).
+			Justify(ui.Center).AlignItems(ui.Center).Padding(32).
+			Transition(backdropTransition)
+		card.Transition(cardTransition)
+		card.Background(contentBg).Padding(22, 22, 18, 22).Radius(14).
+			Border(1, separator).
+			Shadow(0, 18, 50, -10, sheetShadow)
+		ui.Column(c).Width(width).Children(fn)
+	})
+}
+
+// alert lays a confirmation out as macOS asks one: a small rounded card in the
+// middle of the window over a dimmed backdrop, with the title, what happens,
+// and the buttons in the order Cancel then the action.
+//
+// It is not a sheet: a sheet is attached to the toolbar and is for work with
+// several fields, while this is one question with one answer, and drawing it as
+// a slab under the toolbar made a question look like a panel.
+func (a *app) alert(c *ui.Context, open *bool, title, message string, buttons func()) {
+	ui.DialogBase(c, open, func(backdrop, card ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.18)).
+			Justify(ui.Center).AlignItems(ui.Center).Padding(40).
+			Transition(backdropTransition)
+		// A question comes forward from just behind the window's surface, as a
+		// system alert does, and the dimming under it comes with it.
+		card.Transition(cardTransition)
+		card.Background(contentBg).Padding(22, 24, 20, 24).Radius(14).
+			Border(1, separator).
+			Shadow(0, 18, 50, -10, sheetShadow)
+		ui.Column(c).Width(360).Gap(0).Children(func() {
+			ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(textMain).MaxLines(2)
+			if message != "" {
+				ui.Box(c).Height(6).Shrink(0)
+				ui.Text(c, message).FontSize(12).TextColor(textSoft).LineHeight(1.5).MaxLines(4)
+			}
+			ui.Box(c).Height(18).Shrink(0)
+			ui.Row(c).Gap(4).Justify(ui.End).AlignItems(ui.Center).Children(buttons)
+		})
+	})
+}
+
+// alertButton is one answer to an alert: a word, taking the accent when it is
+// the one the question is asking for, and the danger tone when it destroys
+// something.
+func alertButton(c *ui.Context, label string, tone ui.Color, filled bool, action func()) {
+	if filled {
+		ui.PrimaryButton(c, label).FontSize(12).Height(30).Padding(0, 16).Radius(15).
+			Shrink(0).OnClick(action)
+		return
+	}
+	b := ui.Button(c, label).FontSize(12).Height(30).Padding(0, 14).Radius(8).
+		Shrink(0).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(tone)
+	if b.Hovered() {
+		b.Background(fill)
+	}
+	b.Transition(hoverTransition)
+	b.OnClick(action)
+}
+
+// logRowTransition is how a line of the run's record arrives and goes: it
+// rises from just under its place, so a tape that grows downward reads as one
+// line joining it rather than a row dropping in over the one above.
+var logRowTransition = ui.ElementTransition{
+	Animation: &ui.Snappy,
+	Enter:     &ui.Motion{Y: 6, Opacity: 0},
+	Exit:      &ui.Motion{Opacity: 0},
+}
+
+// sheetTransition, cardTransition and backdropTransition are how the two kinds
+// of dialog come and go: a sheet by its own height from under the toolbar, a
+// question by a small scale and a fade from the middle, and the dimming under
+// it by a fade alone.
+var (
+	sheetTransition = ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Enter:     &ui.Motion{Opacity: 1, YPercent: -100},
+		Exit:      &ui.Motion{Opacity: 1, YPercent: -100},
+	}
+	cardTransition = ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Enter:     &ui.Motion{Opacity: 0, Scale: 0.94},
+		Exit:      &ui.Motion{Opacity: 0, Scale: 0.96},
+	}
+	backdropTransition = ui.ElementTransition{
+		Duration: 180 * time.Millisecond,
+		Enter:    &ui.Motion{Opacity: 0},
+		Exit:     &ui.Motion{Opacity: 0},
+	}
+)
 
 // sheetTitle is the one heading every sheet starts with.
 func sheetTitle(c *ui.Context, title, subtitle string) {
@@ -1294,6 +1575,7 @@ func (a *app) exportDialog(c *ui.Context) {
 						if remove.Hovered() {
 							remove.Background(fill)
 						}
+						remove.Transition(hoverTransition)
 						remove.OnClick(a.removeCover)
 					}
 				})
@@ -1320,11 +1602,14 @@ func (a *app) historyDialog(c *ui.Context) {
 	// One height for every history: a height that grew with the records
 	// stretched the detail pane into a field of white beside a long list,
 	// while a short list left one under itself.
-	const height float32 = 300
+	const width float32 = 680
+	// The detail column is what the card is sized to: the list has a ceiling so
+	// a long history scrolls instead of stretching the card down the window.
+	const listMax float32 = 300
 	rows := len(a.historyList)
 
-	a.sheet(c, &a.showHistory, func() {
-		ui.Column(c).Width(640).Height(height).Gap(14).Children(func() {
+	a.card(c, &a.showHistory, width, func() {
+		ui.Column(c).Fill().Gap(14).Children(func() {
 			sheetTitle(c, "下载历史", "每次下载都会存一份快照，可以随时重新导出。")
 
 			ui.Row(c).Grow(1).MinHeight(0).Gap(16).AlignItems(ui.Stretch).Children(func() {
@@ -1332,7 +1617,10 @@ func (a *app) historyDialog(c *ui.Context) {
 				// empty space under the last row reads as part of the list
 				// instead of a hole cut off by a hairline floating above the
 				// footer.
-				ui.Column(c).Width(196).Shrink(0).AlignSelf(ui.Start).
+				// The list has a ceiling of its own: a history long enough to
+				// need one scrolls inside it, and the card stays the height of
+				// the record it is showing.
+				ui.Column(c).Width(196).MaxHeight(listMax).Shrink(0).AlignSelf(ui.Start).
 					Padding(4).Gap(1).Background(fill).Radius(8).Clip().Children(func() {
 					if rows == 0 {
 						ui.Text(c, "还没有记录").FontSize(12).TextColor(textSoft).Padding(8, 8)
@@ -1364,6 +1652,7 @@ func (a *app) historyDialog(c *ui.Context) {
 						case row.Hovered():
 							row.Background(fillStrong)
 						}
+						row.Transition(hoverTransition)
 						row.Children(func() {
 							titleColor, metaColor := textMain, textSoft
 							if selected {
@@ -1429,6 +1718,7 @@ func (a *app) historyDialog(c *ui.Context) {
 				if closeButton.Hovered() {
 					closeButton.Background(fill)
 				}
+				closeButton.Transition(hoverTransition)
 				closeButton.OnClick(func() { a.showHistory = false })
 
 				remove := ui.Button(c, "删除记录").FontSize(12).Height(28).Padding(0, 10).Radius(6).
@@ -1437,6 +1727,7 @@ func (a *app) historyDialog(c *ui.Context) {
 				if remove.Hovered() {
 					remove.Background(fill)
 				}
+				remove.Transition(hoverTransition)
 				if remove.Clicked() {
 					a.pendingDelete = true
 				}
@@ -1530,39 +1821,27 @@ func (a *app) chaptersDialog(c *ui.Context) {
 }
 
 func (a *app) stopAlert(c *ui.Context) {
-	a.sheet(c, &a.pendingStop, func() {
-		ui.Column(c).Width(380).Gap(16).Children(func() {
-			sheetTitle(c, "停止并清空进度？",
-				"已下载的章节会保留在下载历史里，当前进度会清空。")
-			ui.Divider(c).Background(separator)
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").FontSize(12).Height(28).Padding(0, 12).
-					OnClick(func() { a.pendingStop = false })
-				ui.Button(c, "停止并清空进度").FontSize(12).Height(28).Padding(0, 12).
-					TextColor(dangerText).OnClick(func() {
-					a.session.stopDownload()
-					a.pendingStop = false
-				})
+	a.alert(c, &a.pendingStop,
+		"停止并清空进度？",
+		"已下载的章节会保留在下载历史里，当前进度会清空。",
+		func() {
+			alertButton(c, "取消", textMain, false, func() { a.pendingStop = false })
+			alertButton(c, "停止并清空进度", dangerText, false, func() {
+				a.session.stopDownload()
+				a.pendingStop = false
 			})
 		})
-	})
 }
 
 func (a *app) deleteAlert(c *ui.Context) {
-	a.sheet(c, &a.pendingDelete, func() {
-		ui.Column(c).Width(420).Gap(16).Children(func() {
-			sheetTitle(c, "删除这条历史记录？",
-				"这会删除应用内保存的历史快照，不会删除你已经导出的本地 EPUB 文件。")
-			ui.Divider(c).Background(separator)
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").FontSize(12).Height(28).Padding(0, 12).
-					OnClick(func() { a.pendingDelete = false })
-				ui.Button(c, "删除").FontSize(12).Height(28).Padding(0, 12).
-					TextColor(dangerText).OnClick(func() {
-					a.deleteHistory()
-					a.pendingDelete = false
-				})
+	a.alert(c, &a.pendingDelete,
+		"删除这条历史记录？",
+		"这会删除应用内保存的历史快照，不会删除你已经导出的本地 EPUB 文件。",
+		func() {
+			alertButton(c, "取消", textMain, false, func() { a.pendingDelete = false })
+			alertButton(c, "删除", dangerText, true, func() {
+				a.deleteHistory()
+				a.pendingDelete = false
 			})
 		})
-	})
 }

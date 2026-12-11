@@ -26,14 +26,15 @@ type PanelState struct {
 // browserPanel is the site's browser: it holds the page the user verifies in,
 // hands the app its cookies, and fetches pages the plain HTTP client may not.
 //
-// The page is the only way through a Cloudflare check, so it has to be in the
-// window and visible at the moment the site asks for a human. It stays in the
-// tree at all times (hidden when not needed) because a web view that is not
-// placed never loads anything.
+// The page lives in a window of its own (browserWindow), because the only way
+// past a Cloudflare check is a real browser a person can type in. The app's
+// window never shows it: the page is a tool beside the app, not a mode of it,
+// and putting it away must not stop a download that reads through it.
 type browserPanel struct {
 	mu        sync.Mutex
 	win       *mygo.Window
 	view      *mygo.WebView
+	browser   *browserWindow
 	source    Source
 	status    string
 	title     string
@@ -56,18 +57,27 @@ type browserPanel struct {
 	pendingQuery string
 }
 
-// newBrowserPanel builds the panel for a window and its web view.
-func newBrowserPanel(win *mygo.Window, view *mygo.WebView, source Source) *browserPanel {
-	p := &browserPanel{
-		win:       win,
-		view:      view,
+// newBrowserPanel builds the panel for a site. The page's web view is attached
+// once the browser window makes it, because the window has to exist before the
+// page does: a web view that is not placed in a window never loads anything.
+func newBrowserPanel(source Source) *browserPanel {
+	return &browserPanel{
 		source:    source,
 		status:    "等待打开页面",
 		title:     source.SessionTitle,
 		userAgent: "JustNovel",
 	}
+}
+
+// attach takes the page's web view and the window that shows it, and wires the
+// page's events.
+func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
+	p.mu.Lock()
+	p.browser = browser
+	p.view = view
+	p.mu.Unlock()
 	if view == nil {
-		return p
+		return
 	}
 
 	view.Page().OnDidFinishLoad(func() {
@@ -149,7 +159,6 @@ func newBrowserPanel(win *mygo.Window, view *mygo.WebView, source Source) *brows
 			p.set("站点返回了拦截页，请完成验证。", false)
 		}
 	})
-	return p
 }
 
 // State is what the view shows of the panel.
@@ -184,8 +193,54 @@ func (p *browserPanel) set(status string, loading bool) {
 }
 
 func (p *browserPanel) invalidate() {
+	p.mu.Lock()
+	browser := p.browser
+	p.mu.Unlock()
+	// The app's window draws the page's state too (which page is open, whether
+	// it is loading), so it redraws with the browser's own window.
 	if p.win != nil {
 		p.win.Invalidate()
+	}
+	if browser != nil {
+		browser.Invalidate()
+	}
+}
+
+// BrowserVisible reports whether the site's own window is on screen, so the
+// app's window can say so in its toolbar.
+func (p *browserPanel) BrowserVisible() bool {
+	p.mu.Lock()
+	browser := p.browser
+	p.mu.Unlock()
+	return browser != nil && browser.Visible()
+}
+
+// ShowBrowser brings the site's own window forward.
+func (p *browserPanel) ShowBrowser() {
+	p.mu.Lock()
+	browser := p.browser
+	loaded := p.loaded
+	view := p.view
+	home := p.source.HomeURL
+	p.mu.Unlock()
+	// A browser window with nothing in it is a white field: the person who
+	// opens it wants the site, and the site's front page is where its search
+	// box and its books are.
+	if !loaded && view != nil && home != "" {
+		p.Open(home)
+	}
+	if browser != nil {
+		browser.Show()
+	}
+}
+
+// HideBrowser puts the site's own window away, keeping its page.
+func (p *browserPanel) HideBrowser() {
+	p.mu.Lock()
+	browser := p.browser
+	p.mu.Unlock()
+	if browser != nil {
+		browser.Hide()
 	}
 }
 

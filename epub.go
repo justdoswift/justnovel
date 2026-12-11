@@ -179,7 +179,7 @@ func coverFileName(settings ExportSettings) string {
 
 // ExportFileName is the name the save dialog proposes.
 func ExportFileName(title string, exported, total int) string {
-	name := safeFileName(title, "JustNovel")
+	name := safeFileName(title, "Just Novel")
 	if exported >= total {
 		return name + ".epub"
 	}

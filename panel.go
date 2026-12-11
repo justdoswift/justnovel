@@ -18,6 +18,10 @@ type Panel interface {
 	Configure(source Source)
 	// Open shows a page.
 	Open(page string)
+	// ShowBrowser brings the site's own window forward.
+	ShowBrowser()
+	// HideBrowser puts the site's own window away without losing the page.
+	HideBrowser()
 	// OnLoaded sets what runs when a page settles.
 	OnLoaded(fn func())
 	// ClearLoaded drops the load handler.

@@ -1,8 +1,8 @@
-// JustNovel reads Chinese web novels from the sites you can open in a
+// Just Novel reads Chinese web novels from the sites you can open in a
 // browser, and writes them as EPUB files for offline reading.
 //
 // The window pairs a status sidebar with a browser panel: open a catalog
-// page there, solve the site's verification once, and JustNovel keeps the
+// page there, solve the site's verification once, and Just Novel keeps the
 // session's cookies to read the catalog and every chapter.
 package main
 
@@ -29,6 +29,12 @@ func main() {
 	mygo.App.WhenReady(func() {
 		var history *History
 		if data, err := mygo.App.Path(mygo.PathUserData); err == nil {
+			// The app was called JustNovel until a rename: the histories and
+			// books of that name are brought over before anything reads the
+			// directory, or the shelf comes up empty as if they were gone.
+			if err := adoptLegacyData(data); err != nil {
+				log.Printf("adopt the data of the app's former name: %v", err)
+			}
 			history = NewHistory(filepath.Join(data, "history"))
 		}
 
@@ -40,7 +46,7 @@ func main() {
 		//
 		window := &app{history: history}
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "JustNovel",
+			Title:     "Just Novel",
 			Width:     1180,
 			Height:    760,
 			MinWidth:  980,
@@ -59,26 +65,63 @@ func main() {
 		})
 		window.win = win
 
-		view, err := win.NewWebView(mygo.WebViewOptions{BackgroundColor: "#ffffff"})
-		if err != nil {
-			log.Fatal(err)
-		}
-
 		source := SourceFor(SourceShuba69)
-		panel := newBrowserPanel(win, view, source)
+		panel := newBrowserPanel(source)
+		// The site's page has its own window, made now so the page exists
+		// before the first search: every read goes through it, whether or not
+		// the person has opened it.
+		browser := newBrowserWindow(panel)
 		session := NewSession(win, panel, history, source)
 		window.session = session
 		window.panel = panel
 
-		// The browser comes forward only when a site demands a human.
+		// Quitting in the middle of a download keeps it: the record written
+		// here carries the catalog and the position, so the next launch can
+		// carry the run on instead of starting over. This runs before the
+		// windows close, and it is the last chance to write, so it does the
+		// save synchronously.
+		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+			// The site's window intercepts its own close to put the page away,
+			// and a quit closes every window: told first, it lets the quit
+			// through instead of cancelling it.
+			browser.noteQuit()
+			session.saveOnQuit()
+		})
+
+		// Closing the app's window quits the app. The site's window is made
+		// once and kept, hidden, for the whole session, so it counts as a
+		// window that is still open: without this, closing the only window a
+		// person can see left the process running with nothing on screen and
+		// no way to close it.
+		win.OnClose(func(e *mygo.CloseEvent) {
+			mygo.App.Quit()
+		})
+
+		browser.setRead(
+			func() { session.ReadPanelPage() },
+			func() (PanelState, bool) { return panel.State(), session.CanReadPanelPage() },
+			func() {
+				// The app's window says what the browser is doing, so it
+				// redraws as the browser comes forward or goes away.
+				win.Invalidate()
+			},
+		)
+
+		// A site that demands a human is the one moment the browser has to be
+		// in front of the person: bring its window up rather than drawing the
+		// page in the app's own.
 		panel.OnManual(func() {
 			session.update(func() {
-				window.showBrowser = true
-				session.logfLocked(LogWarn, "需要人工验证", "在浏览器面板完成验证后会自动继续")
+				panel.ShowBrowser()
+				session.logfLocked(LogWarn, "需要人工验证", "在浏览器窗口完成验证后会自动继续")
 			})
 		})
 
 		win.Show()
+		// The page starts a turn later: its engine comes up with the first
+		// window that shows one, and making it while the app is still setting
+		// up kept the app's own window from appearing at all.
+		win.Update(browser.start)
 	})
 
 	if err := mygo.App.Run(); err != nil {
@@ -90,7 +133,7 @@ func main() {
 // item opens the same window the background check does.
 func mainMenu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "JustNovel", Submenu: []*mygo.MenuItem{
+		{Label: "Just Novel", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
 			updater.MenuItem(),
 			mygo.Separator(),

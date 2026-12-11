@@ -62,7 +62,7 @@ func (f FontPreset) CSSFamily() string {
 	}
 }
 
-const defaultFrontPageBodyText = "本 EPUB 由 JustNovel 生成，用于个人离线阅读。"
+const defaultFrontPageBodyText = "本 EPUB 由 Just Novel 生成，用于个人离线阅读。"
 
 // ChapterRef is a chapter of a catalog, before its text is downloaded.
 type ChapterRef struct {
@@ -145,6 +145,21 @@ type HistoryRecord struct {
 	TotalChapters int            `json:"totalChapters"`
 	Settings      ExportSettings `json:"settings"`
 	Chapters      []Chapter      `json:"chapters"`
+	// Unfinished marks a record the run did not finish: paused, interrupted,
+	// or cut off by quitting the app. It is what the shelf offers to carry on
+	// from, and what makes a history entry a resume point rather than a book.
+	Unfinished bool `json:"unfinished,omitempty"`
+	// ReadChapters is the run's progress: how many chapters of the catalog
+	// were read, whether or not each one kept content. A chapter the site
+	// answered with nothing still counts as behind us, so resuming never
+	// re-reads it.
+	ReadChapters int `json:"readChapters,omitempty"`
+	// Chapters are the whole catalog, kept so that a run can be resumed after
+	// the app quit without reading the site's catalog page again.
+	Catalog []ChapterRef `json:"catalog,omitempty"`
+	// Source is the site the book came from, by kind, so a resumed run reads
+	// the same site even when the app is looking at another one.
+	Source SourceKind `json:"source,omitempty"`
 }
 
 // Summary is the record without its chapters: what the history list reads, so
@@ -161,6 +176,8 @@ func (r HistoryRecord) Summary() HistorySummary {
 		SourceURL:     r.SourceURL,
 		TotalChapters: r.TotalChapters,
 		Downloaded:    len(r.Chapters),
+		Unfinished:    r.Unfinished,
+		ReadChapters:  r.ReadChapters,
 	}
 }
 
@@ -176,6 +193,10 @@ type HistorySummary struct {
 	SourceURL     string     `json:"sourceURL"`
 	TotalChapters int        `json:"totalChapters"`
 	Downloaded    int        `json:"downloaded"`
+	// Unfinished is whether the run can be carried on from this record, and
+	// ReadChapters how far into the catalog it got.
+	Unfinished   bool `json:"unfinished,omitempty"`
+	ReadChapters int  `json:"readChapters,omitempty"`
 }
 
 // Downloaded counts the chapters the record holds.
@@ -210,6 +231,12 @@ func (r HistoryRecord) Complete() bool { return len(r.Chapters) >= r.TotalChapte
 
 // Complete reports whether the summary covers the whole book.
 func (s HistorySummary) Complete() bool { return s.Downloaded >= s.TotalChapters }
+
+// CanResume reports whether the run behind this record stopped in the middle,
+// so the shelf can offer to carry it on rather than only to export it.
+func (s HistorySummary) CanResume() bool {
+	return s.Unfinished && s.ReadChapters < s.TotalChapters
+}
 
 // Transport is how a chapter page was fetched.
 type Transport int

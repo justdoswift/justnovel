@@ -41,9 +41,21 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 	lastCheckpoint := time.Now()
 	sinceCheckpoint := 0
 
+	// read is how far into the catalog the run has got: the chapters it kept
+	// belong to everything before it, and a chapter the site answered with
+	// nothing is still behind it.
+	read := job.Start
 	checkpoint := func() {
 		s.mu.Lock()
-		recordID = s.saveHistoryLocked(job.Catalog, done, recordID)
+		// A run stopped on purpose has already had its record written from the
+		// UI thread. A checkpoint that gets the lock after that would put this
+		// goroutine's own, older count back over it, and it would write after
+		// the stop returned, with the record already handed to the window.
+		if s.stopping.Load() {
+			s.mu.Unlock()
+			return
+		}
+		recordID = s.saveHistoryLocked(job.Catalog, done, read, recordID)
 		s.mu.Unlock()
 		lastCheckpoint = time.Now()
 		sinceCheckpoint = 0
@@ -154,6 +166,7 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 				break
 			}
 			next++
+			read = next
 			done = append(done, ready.content)
 			transport = ready.transport
 			sinceCheckpoint++
@@ -188,7 +201,12 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 		}
 	}
 
-	checkpoint()
+	// A run stopped on purpose writes no checkpoint: the stop already saved
+	// what it kept, and a checkpoint here would overwrite the record the quit
+	// wrote with the goroutine's own, later count.
+	if !s.stopped() {
+		checkpoint()
+	}
 	if s.stopped() {
 		return
 	}
@@ -280,7 +298,7 @@ func (s *Session) pause(done []Chapter, next int, transport Transport, catalog B
 		if s.phase != PhaseDownloading {
 			return
 		}
-		recordID = s.saveHistoryLocked(catalog, done, recordID)
+		recordID = s.saveHistoryLocked(catalog, done, next, recordID)
 		s.chapters = slices.Clone(done)
 		s.next = next
 		s.recordID = recordID
@@ -298,7 +316,7 @@ func (s *Session) pause(done []Chapter, next int, transport Transport, catalog B
 // failDownload records why the run stopped and what can be done about it.
 func (s *Session) failDownload(err error, done []Chapter, next int, transport Transport, catalog BookCatalog, recordID string) {
 	s.update(func() {
-		recordID = s.saveHistoryLocked(catalog, done, recordID)
+		recordID = s.saveHistoryLocked(catalog, done, next, recordID)
 		s.chapters = slices.Clone(done)
 		s.next = next
 		s.recordID = recordID

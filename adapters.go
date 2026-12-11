@@ -925,7 +925,7 @@ func resolveURL(base *url.URL, href string) string {
 
 // unnamedAuthor is what a book says when its site names no author: the
 // app's own name, not an English placeholder in a Chinese book.
-const unnamedAuthor = "JustNovel"
+const unnamedAuthor = "Just Novel"
 
 func orUnknown(s string) string {
 	if s == "" {

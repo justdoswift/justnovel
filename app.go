@@ -204,6 +204,24 @@ func (a *app) openHistoryRecord(id string) {
 	a.openHistory()
 }
 
+// openRecent is what a row of the shelf does: a record the run did not finish
+// is carried on from where it stopped, and any other opens in the history,
+// where it can be exported again.
+func (a *app) openRecent(record HistorySummary) {
+	if !record.CanResume() {
+		a.openHistoryRecord(record.ID)
+		return
+	}
+	saved, ok := a.history.Get(record.ID)
+	if !ok || len(saved.Catalog) == 0 {
+		a.openHistoryRecord(record.ID)
+		return
+	}
+	a.showHistory = false
+	a.selectedID = record.ID
+	a.session.ResumeRecord(saved)
+}
+
 // selectHistory chooses a record and decodes its cover once. Only the
 // record's details are read: the chapters wait until an export asks for them.
 //

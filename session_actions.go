@@ -390,6 +390,12 @@ func (s *Session) readCatalogLocked(op uint64) {
 			s.logfLocked(LogInfo, "目录已就绪", fmt.Sprintf("共 %d 章", len(s.catalog.Chapters)))
 			s.setPhaseLocked(PhaseCatalogReady,
 				fmt.Sprintf("目录已就绪，共 %d 章。", len(s.catalog.Chapters)), "")
+			// The catalogue is read, so the site's own window has done its
+			// job: the person came there to find and open a book, and the
+			// window that now has the book is this one. It stays open through
+			// a verification, a failure and a retry, so the page is only ever
+			// put away on the way into the work it produced.
+			s.panel.HideBrowser()
 		})
 	}()
 }
@@ -486,6 +492,7 @@ func (s *Session) search() {
 	ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 	s.searchCancel = cancel
 	op := s.opSeq
+	s.panelSearch = false
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("正在 %s 搜索「%s」…", s.source.Name, query), "")
 
 	source := s.source
@@ -579,6 +586,7 @@ func (s *Session) searchThroughBrowser(query string) {
 }
 
 func (s *Session) searchThroughBrowserLocked(query string, op uint64) {
+	s.panelSearch = true
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("在浏览器里搜索「%s」…", query), "")
 	s.panel.OnLoaded(func() { s.readSearchResults(op) })
 	if s.source.Kind == SourceSto9 {
@@ -587,6 +595,13 @@ func (s *Session) searchThroughBrowserLocked(query string, op uint64) {
 	} else {
 		s.panel.Open(s.source.searchURL(query))
 	}
+	// The search runs in the site's own window, so that window has to come
+	// forward: the app's window only spins, and a person who cannot see the
+	// page has nothing to do about a check it is asking for. Leaving it in the
+	// background made the first search of a session look like a hang, and the
+	// page it had quietly loaded passed the check, so the second try answered
+	// over plain HTTP and looked like the first one had simply failed.
+	s.panel.ShowBrowser()
 	s.armSearchDeadline(op)
 }
 
@@ -670,6 +685,11 @@ func (s *Session) finishSearchLocked(hits []SearchHit) {
 	}
 	s.logfLocked(LogInfo, "找到结果", fmt.Sprintf("%d 本", len(hits)))
 	s.setPhaseLocked(PhaseIdle, "", "")
+	// The results are now the app's own list, so the site's window has done
+	// its job and steps back: left in front, it covered the list the search
+	// had just produced. An empty result keeps it, because the person's next
+	// step there is to look on the site itself.
+	s.panel.HideBrowser()
 }
 
 // pickHit opens a book the search found.
@@ -725,6 +745,83 @@ func (s *Session) resumeDownload() {
 	s.launchDownloadLocked()
 }
 
+// ResumeRecord brings a saved run back and carries it on: the chapters kept,
+// the catalog it was reading, and the position it had reached, all from the
+// record the app wrote before it was paused or quit.
+//
+// The site is adopted first, because a resumed run has to read the site the
+// book came from rather than whichever one the window happens to show.
+func (s *Session) ResumeRecord(record HistoryRecord) {
+	if s == nil || len(record.Catalog) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.phase.Busy() {
+		return
+	}
+	s.resetLocked()
+	s.logResetLocked()
+	// The site the book came from, after the reset: adopting it resets too,
+	// and the book that follows belongs to that site.
+	s.adoptLocked(SourceFor(record.Source))
+
+	catalog := record.Settings
+	book := BookCatalog{
+		Title:         catalog.Title,
+		Author:        catalog.Author,
+		SourceURL:     catalog.SourceURL,
+		Chapters:      slices.Clone(record.Catalog),
+		BodyFont:      catalog.BodyFont,
+		FrontPageText: catalog.FrontText,
+		ShowSource:    catalog.ShowSource,
+		CoverImage:    catalog.CoverImage,
+		CoverType:     catalog.CoverType,
+		CoverExt:      catalog.CoverExt,
+	}
+	if book.BodyFont == "" {
+		book.BodyFont = FontSystem
+	}
+	if book.FrontPageText == "" {
+		book.FrontPageText = defaultFrontPageBodyText
+	}
+	kept := slices.Clone(record.Chapters)
+	next := record.ReadChapters
+	if next > len(book.Chapters) {
+		next = len(book.Chapters)
+	}
+	if next < len(kept) {
+		next = len(kept)
+	}
+
+	s.catalog = &book
+	s.chapters = kept
+	s.next = next
+	s.recordID = record.ID
+	s.progress = &Progress{
+		Completed: len(kept), Total: len(book.Chapters),
+		CurrentTitle: nextTitle(book, next), CurrentIndex: nextOrder(book, next),
+		LastTitle: lastTitle(kept), LastIndex: lastOrder(kept), HasLast: len(kept) > 0,
+	}
+	s.input = book.SourceURL
+	// The record's chapters are the run's own tape as far as it goes: without
+	// them the log of a resumed run started at the chapter it resumed on, and
+	// the ones the record already held looked as if they had been lost.
+	for _, chapter := range kept {
+		s.logChapterLocked(chapter.Order, chapter.Title, TransportSession, 0)
+	}
+	s.logfLocked(LogInfo, "继续下载", fmt.Sprintf("从第 %d 章接着读，保留 %d 章", next+1, len(kept)))
+	s.setPhaseLocked(PhasePaused,
+		fmt.Sprintf("接着下载：已保留 %d / %d 章。", len(kept), len(book.Chapters)), "")
+	if next >= len(book.Chapters) {
+		s.setPhaseLocked(PhaseCatalogReady,
+			fmt.Sprintf("目录已就绪，共 %d 章，已下载 %d 章。", len(book.Chapters), len(kept)), "")
+		s.invalidate()
+		return
+	}
+	s.launchDownloadLocked()
+}
+
 // skipChapter drops the chapter that failed and continues.
 func (s *Session) skipChapter() {
 	s.mu.Lock()
@@ -768,7 +865,30 @@ func (s *Session) launchDownloadLocked() {
 	}
 
 	crawler := NewCrawler(s.source, s.panel.Agent(), catalog.SourceURL, s.panel.Cookies(), s.panel.LoadHTML)
-	go s.runDownload(ctx, job, crawler)
+	done := make(chan struct{})
+	s.downloadDone = done
+	go func() {
+		defer close(done)
+		s.runDownload(ctx, job, crawler)
+	}()
+}
+
+// waitDownloadLeaves waits for the run's goroutine to finish, so a stop reports
+// the run ended only once nothing of it is still writing.
+//
+// The caller must not hold the lock: the goroutine takes it to report, and
+// waiting for it from there would wait on itself.
+func (s *Session) waitDownloadLeaves(done chan struct{}) {
+	if done == nil {
+		return
+	}
+	// A chapter can be in the middle of a fetch the site is slow to answer, and
+	// the caller is a click or a quit: the wait is bounded, and the checks the
+	// goroutine makes after the lock are what keep a late write out.
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+	}
 }
 
 // pauseDownload pauses a running download, keeping what it downloaded.
@@ -787,7 +907,7 @@ func (s *Session) pauseDownload() {
 	// Keep what is downloaded before the run is asked to stop, so the record
 	// on disk matches the count the window shows.
 	if s.catalog != nil && len(s.chapters) > 0 {
-		s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.recordID)
+		s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.next, s.recordID)
 	}
 
 	if s.downloadCancel != nil {
@@ -810,25 +930,36 @@ func (s *Session) pauseDownload() {
 // stopDownload clears the download, keeping its history record.
 func (s *Session) stopDownload() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.stopping.Store(true)
 	if s.downloadCancel != nil {
 		s.downloadCancel()
 		s.downloadCancel = nil
 	}
 	if s.catalog != nil && len(s.chapters) > 0 {
-		s.saveHistoryLocked(*s.catalog, s.chapters, s.recordID)
+		s.saveHistoryLocked(*s.catalog, s.chapters, s.next, s.recordID)
 	}
 	s.chapters = nil
 	s.next = 0
 	s.recordID = ""
 	s.progress = nil
 	s.setPhaseLocked(PhaseStopped, "已停止，当前下载进度已清空。", "")
+	done := s.downloadDone
+	s.mu.Unlock()
+
+	// The run is only over when its goroutine is: a stop that returned while a
+	// chapter was still in flight left it writing a checkpoint afterwards, over
+	// the record the stop had just saved.
+	s.waitDownloadLeaves(done)
 }
 
 // saveHistoryLocked stores what is downloaded so far, and returns the record's
 // ID. The caller holds the lock.
-func (s *Session) saveHistoryLocked(catalog BookCatalog, chapters []Chapter, recordID string) string {
+//
+// A record written while the run still has chapters to read also carries what
+// it takes to carry the run on later: the whole catalog, how far into it the
+// run got, and the site it came from. That is what makes pausing, or quitting
+// the app mid-download, a pause rather than a loss.
+func (s *Session) saveHistoryLocked(catalog BookCatalog, chapters []Chapter, read int, recordID string) string {
 	if len(chapters) == 0 || s.history == nil {
 		return recordID
 	}
@@ -841,12 +972,63 @@ func (s *Session) saveHistoryLocked(catalog BookCatalog, chapters []Chapter, rec
 		TotalChapters: settings.Total,
 		Settings:      settings,
 		Chapters:      slices.Clone(chapters),
+		Source:        s.source.Kind,
+	}
+	if read < len(catalog.Chapters) {
+		record.Unfinished = true
+		record.ReadChapters = read
+		record.Catalog = slices.Clone(catalog.Chapters)
 	}
 	id, err := s.history.Save(record)
 	if err != nil {
 		return recordID
 	}
 	return id
+}
+
+// unfinishedLocked reports whether the run behind the session's chapters has
+// more to read. A paused, interrupted or merely running download does; a
+// finished or exported one does not.
+func (s *Session) unfinishedLocked() bool {
+	switch s.phase {
+	case PhaseDownloading, PhasePaused, PhaseFailed, PhaseStopped:
+		return s.catalog != nil && s.next < len(s.catalog.Chapters)
+	}
+	return false
+}
+
+// saveOnQuit writes the run's record one last time, so quitting in the middle
+// of a download is a pause the next launch can carry on from.
+//
+// The run is stopped first: a goroutine still reading chapters would write
+// over this record as its own count grew, and the record has to be the one
+// the window last showed. Stopping marks the run as stopped on purpose, so the
+// loop leaves without changing the phase it was in.
+func (s *Session) saveOnQuit() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.history == nil || s.catalog == nil || len(s.chapters) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	if s.phase != PhaseDownloading && s.phase != PhasePaused && s.phase != PhaseFailed {
+		s.mu.Unlock()
+		return
+	}
+	if s.downloadCancel != nil {
+		s.stopping.Store(true)
+		s.downloadCancel()
+		s.downloadCancel = nil
+	}
+	s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.next, s.recordID)
+	done := s.downloadDone
+	s.mu.Unlock()
+
+	// The quit's record is the last one: the run's goroutine has to be gone
+	// before the app closes, or a checkpoint it had in flight lands after this.
+	s.waitDownloadLeaves(done)
 }
 
 // removeChapter drops a downloaded chapter from the export.
@@ -864,6 +1046,6 @@ func (s *Session) removeChapter(order int) {
 	}
 	s.chapters = chapters
 	if s.catalog != nil {
-		s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.recordID)
+		s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.next, s.recordID)
 	}
 }

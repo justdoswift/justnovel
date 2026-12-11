@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
-	"sync/atomic"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -319,6 +319,119 @@ func TestReadPanelPageReadsTheBookTheBrowserShows(t *testing.T) {
 	catalog := session.Catalog()
 	if catalog == nil || len(catalog.Chapters) != 4 {
 		t.Fatalf("catalog = %+v, want 4 chapters", catalog)
+	}
+}
+
+// Once the catalogue is read the site's own window has done its job, so it is
+// put away: the person opened it to find and open a book, and from here the
+// book is in this window. A window left open over the work made them close it
+// by hand every time.
+func TestReadingTheCatalogPutsTheBrowserAway(t *testing.T) {
+	server := newFakeSite(t, 4)
+	defer server.Close()
+	useTempDownloads(t)
+
+	source := fakeSource(server)
+	history := NewHistory(filepath.Join(t.TempDir(), "history"))
+	page := &fakePage{}
+	panel := newFakePanel(page, source)
+	session := NewSession(nil, panel, history, source)
+
+	page.setHTML(server.catalogHTML())
+	page.setURL(server.URL + "/book/90028/")
+	panel.ShowBrowser()
+	if !panel.BrowserVisible() {
+		t.Fatal("the browser is not showing before the read")
+	}
+
+	session.ReadPanelPage()
+	page.finishLoad()
+	waitFor(t, func() bool { return session.Phase() == PhaseCatalogReady })
+	if panel.BrowserVisible() {
+		t.Error("the browser is still showing after the catalogue was read")
+	}
+}
+
+// A download paused part-way is carried on after the app is quit and started
+// again: the record holds the catalog and the position, so the second launch
+// reads only what is left instead of starting the book over.
+func TestAPausedDownloadCarriesOnAfterARestart(t *testing.T) {
+	server := newFakeSite(t, 40)
+	defer server.Close()
+	useTempDownloads(t)
+
+	source := fakeSource(server)
+	// The fake site answers instantly, so the run needs a pace slow enough to
+	// be quit in the middle: a run that is already over has nothing to carry
+	// on.
+	source.ChapterDelayMin = 60 * time.Millisecond
+	source.ChapterDelayMax = 60 * time.Millisecond
+	history := NewHistory(filepath.Join(t.TempDir(), "history"))
+	page := &fakePage{}
+	panel := newFakePanel(page, source)
+	session := NewSession(nil, panel, history, source)
+
+	page.setHTML(server.catalogHTML())
+	page.setURL(server.URL + "/book/90028/")
+	session.ReadPanelPage()
+	page.finishLoad()
+	waitFor(t, func() bool { return session.Phase() == PhaseCatalogReady })
+
+	// Three chapters, then a quit in the middle of the run.
+	session.startDownload()
+	waitFor(t, func() bool { return len(session.Chapters()) >= 3 })
+	session.saveOnQuit()
+
+	saved, ok := history.Get(history.List()[0].ID)
+	if !ok {
+		t.Fatal("the quit left no record")
+	}
+	if !saved.Unfinished {
+		t.Fatal("the record does not say the run was unfinished")
+	}
+	if len(saved.Catalog) != 40 {
+		t.Fatalf("catalog kept = %d chapters, want the whole book", len(saved.Catalog))
+	}
+	if saved.ReadChapters < 3 || saved.ReadChapters >= 40 {
+		t.Fatalf("read chapters = %d, want the run's position", saved.ReadChapters)
+	}
+
+	// A new app, the same history: the shelf offers the record, and resuming
+	// it finishes the book.
+	a := newApp(NewSession(nil, newFakePanel(&fakePage{}, source), history, source), nil, history)
+	summary := history.List()[0]
+	if !summary.CanResume() {
+		t.Fatalf("the shelf does not offer to resume: %+v", summary)
+	}
+	a.openRecent(summary)
+	if a.session.Phase() != PhaseDownloading && a.session.Phase() != PhasePaused {
+		t.Fatalf("phase after resuming = %v", a.session.Phase())
+	}
+	waitFor(t, func() bool {
+		p := a.session.Phase()
+		// Finished, not building: the EPUB is written by another goroutine, and
+		// a test that left at Building tore its temporary directory down under
+		// a file that was still being written.
+		return p == PhaseFinished || p == PhaseFailed || p == PhaseStopped || p == PhasePaused
+	})
+	if got := a.session.Phase(); got == PhaseFailed {
+		t.Fatalf("the resumed run failed: %q", a.session.Message())
+	}
+	if kept := len(a.session.Chapters()); kept != 40 {
+		t.Errorf("chapters after resuming = %d, want the whole book", kept)
+	}
+
+	// The chapters the record already held are the run's own tape: a resumed
+	// run that logged only from where it resumed made them look lost.
+	first := false
+	for _, line := range a.session.Log() {
+		if line.Kind == LogChapter && strings.Contains(line.Text, "第1章") {
+			first = true
+			break
+		}
+	}
+	if !first {
+		t.Error("the resumed run's log does not carry the chapters the record already held")
 	}
 }
 

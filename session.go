@@ -67,10 +67,17 @@ type Session struct {
 	// opSeq invalidates every outstanding asynchronous result when the user
 	// starts a different operation or switches sites.
 	opSeq uint64
+	// panelSearch says the search in flight runs in the site's page rather
+	// than over plain HTTP, so the page has to be in front while it does.
+	// A plain search never brings the page forward.
+	panelSearch bool
 	// stopping tells the download goroutine that the run was stopped on
 	// purpose, rather than paused. It is atomic because the goroutine reads it
 	// while the UI thread writes it, without taking the lock.
 	stopping atomic.Bool
+	// downloadDone is closed when the run's goroutine has left, so a stop can
+	// wait for the traveller to be gone before it reports the run ended.
+	downloadDone chan struct{}
 
 	// progress is the run's snapshot. It is written with the phase, never on
 	// its own, so a stale snapshot cannot outlive the run it describes.
@@ -279,14 +286,17 @@ func (s *Session) Panel() Panel { return s.panel }
 // WantsPanel reports whether the site's page has to be in front of the user:
 // a search that has to run in the browser, or a site that asked for a human.
 //
-// It is derived from the phase, not set by a callback, so the window can ask
-// it on every frame and get the same answer.
+// It is derived from the phase and from where the search is running, not set
+// by a callback, so the window can ask it on every frame and get the same
+// answer. A plain search counts as searching too, and must not bring the page
+// forward: the answer arrives over HTTP in about a second, and a page that
+// appeared and vanished in that time read as the window bouncing.
 func (s *Session) WantsPanel() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch s.phase {
 	case PhaseSearching:
-		return true
+		return s.panelSearch
 	case PhaseFailed:
 		return s.lastErr != nil && needsManualVerification(s.lastErr)
 	}
@@ -364,6 +374,11 @@ func (s *Session) setPhaseLocked(phase Phase, message, detail string) {
 	s.phase = phase
 	s.message = message
 	s.detail = detail
+	// Leaving the searching phase ends the browser's turn: the flag is set
+	// per search and must not outlive the one it belonged to.
+	if phase != PhaseSearching {
+		s.panelSearch = false
+	}
 }
 
 // failLocked records an error and the phase it leaves the session in.
