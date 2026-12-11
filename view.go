@@ -1168,7 +1168,12 @@ func (a *app) footer(c *ui.Context) {
 				// name only while the pointer is on it: a footer of words
 				// beside a footer of icons read as two toolbars, and the words
 				// then competed with the one filled button for attention.
+				// A run that stopped on a chapter offers both ways past it:
+				// read it again, or leave it and go on. The retry comes first
+				// because the chapter is usually there on the second try, and
+				// skipping it is the choice that loses something.
 				if s.CanSkip() {
+					iconButton(c, iconRetry, "重试当前章", textSoft, s.resumeDownload)
 					iconButton(c, iconSkip, "跳过当前章", textSoft, s.skipChapter)
 				}
 				switch {

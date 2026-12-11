@@ -337,6 +337,10 @@ func (s *Session) failDownload(err error, done []Chapter, next int, transport Tr
 			LastTitle: lastTitle(done), LastIndex: lastOrder(done), HasLast: len(done) > 0,
 		}
 		s.setPhaseLocked(PhaseFailed, "下载中断。", err.Error())
+		// The run's goroutine has ended, so its cancel is spent: leaving it
+		// set made CanResume report a run still in flight, and the one action
+		// that could pick the book back up was never drawn.
+		s.downloadCancel = nil
 		// A failure replaces any retry the previous one scheduled: only the
 		// newest reason decides whether the run waits by itself.
 		s.cancelAutoResumeLocked()

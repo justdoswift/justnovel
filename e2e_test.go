@@ -502,6 +502,11 @@ func TestARateLimitedRunSchedulesItsOwnRetry(t *testing.T) {
 	if left := session.AutoResumeLeft(); left != 0 {
 		t.Errorf("auto resume in %d s after an ordinary failure", left)
 	}
+	// But the book can be picked back up by hand: the failed run's cancel is
+	// spent, and leaving it set hid the only action that continues.
+	if !session.CanResume() {
+		t.Error("a failed run offers no way to try the chapter again")
+	}
 }
 
 // Two chapters are read at once, and the book is still written in the
