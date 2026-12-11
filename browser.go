@@ -220,18 +220,45 @@ func (p *browserPanel) ShowBrowser() {
 	p.mu.Lock()
 	browser := p.browser
 	loaded := p.loaded
-	view := p.view
 	home := p.source.HomeURL
 	p.mu.Unlock()
 	// A browser window with nothing in it is a white field: the person who
 	// opens it wants the site, and the site's front page is where its search
-	// box and its books are.
-	if !loaded && view != nil && home != "" {
-		p.Open(home)
-	}
+	// box and its books are. The page is opened after the window is up and the
+	// view exists, because at the first press of the button neither is there
+	// yet, and loading it here only queued work behind a view still being made.
 	if browser != nil {
 		browser.Show()
 	}
+	if !loaded && home != "" {
+		p.openWhenReady(home)
+	}
+}
+
+// openWhenReady opens a page once the panel has a view to show it in.
+//
+// A press before the first page exists reaches here with no view at all, and a
+// view that is being made arrives a turn later. This waits for that turn rather
+// than dropping the address, and gives up rather than waiting forever if the
+// engine never comes.
+func (p *browserPanel) openWhenReady(page string) {
+	go func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			p.mu.Lock()
+			view := p.view
+			browser := p.browser
+			p.mu.Unlock()
+			if view != nil {
+				p.Open(page)
+				return
+			}
+			if browser != nil {
+				browser.start()
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
 }
 
 // HideBrowser puts the site's own window away, keeping its page.

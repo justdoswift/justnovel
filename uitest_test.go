@@ -491,7 +491,6 @@ func seedLog(a *app, chapters int) {
 			add(2+i*3+1, LogFallback, "切换到浏览器抓取", "013  第13章 相聚")
 		}
 	}
-	a.logState.FollowEnd = true
 }
 
 func sampleRefs(n int) []ChapterRef {

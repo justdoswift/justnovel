@@ -314,8 +314,16 @@ func (s *Session) pause(done []Chapter, next int, transport Transport, catalog B
 }
 
 // failDownload records why the run stopped and what can be done about it.
+//
+// It only reports while the window still shows the book it read: a person who
+// went back to the shelf has already paused and cleared the session, and an
+// answer still in flight when they did would otherwise land on the empty
+// library as the failure of a run it no longer shows.
 func (s *Session) failDownload(err error, done []Chapter, next int, transport Transport, catalog BookCatalog, recordID string) {
 	s.update(func() {
+		if s.catalog == nil || s.catalog.SourceURL != catalog.SourceURL {
+			return
+		}
 		recordID = s.saveHistoryLocked(catalog, done, next, recordID)
 		s.chapters = slices.Clone(done)
 		s.next = next

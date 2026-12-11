@@ -63,10 +63,9 @@ type app struct {
 // newApp builds the window state around a session.
 func newApp(session *Session, panel Panel, history *History) *app {
 	a := &app{session: session, panel: panel, history: history}
-	// The log is the run's tape: it follows its end on its own, so a chapter
-	// that lands while the window is open arrives in view instead of below
-	// the fold.
-	a.logState.FollowEnd = true
+	// The log reads newest first, and a list rests at its top: the chapter
+	// that lands next arrives in view without the list having to follow
+	// anything, and following its end would keep the oldest rows instead.
 	return a
 }
 

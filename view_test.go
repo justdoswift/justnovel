@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,13 +33,23 @@ func TestWindowShowsTheInputAndTheSite(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1280, 820)
 
-	// The first screen has to say what the app is for and what to do first:
-	// the window's name, the one headline, and the one field's instruction.
-	for _, want := range []string{
-		"书库", "下载一本新书", "粘贴书籍页或目录页地址。",
-	} {
+	// The first screen has to say what to do: the one headline above the field
+	// does it, and the field's own placeholder names what goes in it. The bar
+	// above names nothing, because the page below is already the app being
+	// introduced.
+	for _, want := range []string{"下载一本新书", "下载地址或书名"} {
 		if !tt.HasText(want) {
 			t.Errorf("window does not show %q; texts: %q", want, tt.Texts())
+		}
+	}
+	// The instruction line under the headline is gone: the field's placeholder
+	// already says what goes in it.
+	if tt.HasText("粘贴书籍页或目录页地址。") {
+		t.Errorf("the shelf still carries the instruction line; texts: %q", tt.Texts())
+	}
+	for _, unwanted := range []string{"书库", "下载网络小说为 EPUB"} {
+		if tt.HasText(unwanted) {
+			t.Errorf("the library bar still says %q", unwanted)
 		}
 	}
 	if *a.session.Input() != "" {
@@ -334,6 +346,13 @@ func hasLabel(tt *ui.Tester, label string) bool {
 func TestTheBrowserControlTogglesTheBrowserWindow(t *testing.T) {
 	a := testApp(t)
 	panel := a.panel.(*fakePanel)
+	// The shelf has no browser control; a book's screen does, because a page a
+	// search left behind has to be reachable from the work it belongs to.
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters: sampleRefs(20),
+	}
+	a.session.setPhase(PhaseCatalogReady, "目录已就绪。", "")
 
 	tt := ui.NewTester(a.view, 1280, 820)
 	if !hasLabel(tt, "浏览器") {
@@ -699,6 +718,103 @@ func TestPauseThenResumeContinuesFromTheKeptChapter(t *testing.T) {
 	}
 	if a.session.Next() != 20 {
 		t.Errorf("next = %d, want 20", a.session.Next())
+	}
+}
+
+// The library with nothing open has no footer: a bar carrying only a rule and
+// a notice under the page read as a stray strip. A book's screen keeps its bar,
+// which is where the way back and the run's actions live.
+func TestTheLibraryHasNoFooter(t *testing.T) {
+	a := testApp(t)
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "只抓取") || strings.Contains(text, "有权访问") {
+			t.Errorf("the library still carries a footer notice: %q", text)
+		}
+	}
+	if _, ok := tt.Find("返回"); ok {
+		t.Error("the library offers a way back with nothing behind it")
+	}
+
+	// A book's screen has both: the way back at the corner and its action.
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters: sampleRefs(20),
+	}
+	a.session.setPhase(PhaseCatalogReady, "目录已就绪。", "")
+	tt2 := ui.NewTester(a.view, 1180, 760)
+	tt2.Frame()
+	if _, ok := tt2.Find("返回"); !ok {
+		t.Error("the book's screen has no way back")
+	}
+	if _, ok := tt2.Find("开始下载"); !ok {
+		t.Error("the book's screen has no footer action")
+	}
+}
+
+// The library says what to do next and nothing about a run it no longer
+// shows: a failure that arrives after the way back must not paint the empty
+// page red, and the page keeps no footer to carry it.
+func TestTheLibraryKeepsNoNoticeFromAFinishedRun(t *testing.T) {
+	a := testApp(t)
+	catalog := BookCatalog{
+		Title:     "一本书",
+		SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters:  sampleRefs(100),
+	}
+	a.session.catalog = &catalog
+	a.session.chapters = sampleChapters(20)
+	a.session.next = 20
+	a.session.setPhase(PhaseDownloading, "", "")
+
+	// The way back pauses the run and clears the book from the window.
+	a.session.Back()
+
+	// A worker's answer lands after that, as one that was already in flight
+	// does, and names the failure it found.
+	a.session.failDownload(errors.New("站点持续限流（HTTP 429）。"),
+		sampleChapters(20), 20, TransportSession, catalog, "")
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "下载中断") {
+			t.Errorf("the library still reports a run it does not show: %q", text)
+		}
+	}
+	if got := a.session.Phase(); got != PhaseIdle {
+		t.Errorf("phase = %v, want the shelf left idle", got)
+	}
+}
+
+// The record reads newest first: the chapter that just landed is the top line,
+// not the one at the foot of three hundred rows of history.
+func TestTheRecordReadsNewestFirst(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title:     "一本书",
+		SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters:  sampleRefs(100),
+	}
+	for i := 0; i < 20; i++ {
+		a.session.logChapterLocked(i+1, fmt.Sprintf("第%d章", i+1), TransportSession, 0)
+	}
+	a.session.setPhase(PhaseDownloading, "", "")
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+
+	last, ok := tt.Find("第20章")
+	if !ok {
+		t.Fatalf("the newest chapter is not on screen; texts: %q", tt.Texts())
+	}
+	first, ok := tt.Find("第19章")
+	if !ok {
+		t.Fatalf("the chapter below the newest is not on screen; texts: %q", tt.Texts())
+	}
+	if last.Y > first.Y {
+		t.Errorf("the newest line sits at y=%.0f, below the older one at y=%.0f", last.Y, first.Y)
 	}
 }
 

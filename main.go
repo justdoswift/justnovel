@@ -59,7 +59,7 @@ func main() {
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			Vibrancy:        mygo.VibrancySidebar,
 			VibrancyTint:    "rgba(255, 255, 255, 0.10)",
-			BackgroundColor: "#eef0f4",
+			BackgroundColor: groundHex,
 			Hidden:          true,
 			Content:         ui.View(window.view),
 		})

@@ -220,14 +220,24 @@ func isRateLimitError(err error) bool {
 }
 
 // Back clears the window back to the shelf: the open book and a search's
-// results both go, the source stays, and a run that is in flight keeps going
-// in the background, since leaving a screen is not stopping a download.
+// results both go, the source stays, and a run still reading goes to pause
+// first.
+//
+// Leaving the screen of a run is also the way to put it away: the arrow is
+// what a person reaches for when they want to stop watching, so it pauses
+// rather than either keeping the run on a screen that is no longer there or
+// throwing away what it read.
 func (s *Session) Back() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.phase == PhaseDownloading {
+		s.mu.Unlock()
+		s.pauseDownload()
+		s.mu.Lock()
+	}
 	if s.phase.Busy() {
-		// A running job owns the screen: the arrow is a way out of a screen,
-		// not a way to lose a run.
+		// A search or an export owns the screen: the arrow is a way out of a
+		// screen, not a way to lose work that is still being made.
+		s.mu.Unlock()
 		return
 	}
 	s.resetLocked()
@@ -237,6 +247,7 @@ func (s *Session) Back() {
 	// starts empty, so typing the next title never appends to the last one.
 	s.input = ""
 	s.invalidate()
+	s.mu.Unlock()
 }
 
 // CanReadPanelPage reports whether the page the browser shows names a book

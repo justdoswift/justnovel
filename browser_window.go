@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -26,9 +27,15 @@ type browserWindow struct {
 	panel *browserPanel
 
 	shown bool
+	// err is why the window has no page, kept so it can be shown instead of a
+	// blank sheet.
+	err error
 	// quitting says the app is on its way out, so this window's close is the
 	// quit's, not the person clicking it away.
 	quitting bool
+	// making says a page is being created right now, so a second caller waits
+	// for that one instead of making another.
+	making bool
 	// mu guards the callbacks and shown, which the app's goroutines reach
 	// while the window draws on the main thread.
 	mu sync.Mutex
@@ -61,7 +68,7 @@ func newBrowserWindow(panel *browserPanel) *browserWindow {
 		MinHeight:       520,
 		Hidden:          true,
 		TitleBarStyle:   mygo.TitleBarHiddenInset,
-		BackgroundColor: "#ffffff",
+		BackgroundColor: groundHex,
 		Content:         ui.View(b.draw),
 	})
 	// Closing the browser puts it away rather than throwing the page, its
@@ -108,27 +115,70 @@ func (b *browserWindow) noteQuit() {
 // starts with the first window that shows a page, and making it then kept the
 // app's own window from ever appearing. Called a turn after Show, it costs the
 // page nothing, since nothing has asked it for a page yet.
+//
+// It may run on the main thread (the person pressing the browser button before
+// the first page exists) and from the startup goroutine at the same time. Only
+// one of them makes the view: a second one would make a second web view for
+// the same window, and the first press of the button then waited on the engine
+// with the main thread holding it, which froze the app.
 func (b *browserWindow) start() {
-	if b == nil || b.win == nil || b.view != nil {
+	if b == nil || b.win == nil {
 		return
 	}
+	b.mu.Lock()
+	if b.view != nil {
+		b.mu.Unlock()
+		return
+	}
+	if b.making {
+		b.mu.Unlock()
+		return
+	}
+	b.making = true
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.making = false
+		b.mu.Unlock()
+	}()
 	// The browser does the app's reading, so its page must keep running while
 	// the window is hidden: without this the web view slows a hidden page's
 	// timers to once a second and may suspend it, which would stall a download
 	// the person put the browser away during.
 	view, err := b.win.NewWebView(mygo.WebViewOptions{
-		BackgroundColor: "#ffffff",
+		BackgroundColor: groundHex,
 		Page:            mygo.PageOptions{BackgroundThrottling: mygo.ThrottlingOff},
 	})
 	if err != nil {
-		// Without a page there is nothing to show; the app still reads the
-		// sites that answer plain HTTP.
+		// Nothing here can show a page, and the app still reads the sites that
+		// answer plain HTTP. The window says why rather than drawing a blank
+		// sheet: a page that silently never existed left the person with a
+		// white window and nothing to do about it.
+		b.mu.Lock()
+		b.err = err
+		notify := b.onShow
+		b.mu.Unlock()
+		log.Printf("browser window: cannot make the page: %v", err)
+		if notify != nil {
+			notify()
+		}
 		return
 	}
 	b.mu.Lock()
 	b.view = view
+	b.err = nil
 	b.mu.Unlock()
 	b.panel.attach(b, view)
+}
+
+// PageError is why the window has no page, or nil when it has one.
+func (b *browserWindow) PageError() error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.err
 }
 
 // WebView is the native view the panel drives.
@@ -142,10 +192,19 @@ func (b *browserWindow) WebView() *mygo.WebView {
 }
 
 // Show brings the page forward.
+//
+// The window comes up first, and the page is made after it when it does not
+// exist yet: making a web view is a request to the engine that the main thread
+// runs, and asking for one from inside the click itself left the window
+// waiting on the engine with nothing drawing it. The page arrives a turn later
+// and the window says it is coming.
 func (b *browserWindow) Show() {
 	if b == nil || b.win == nil {
 		return
 	}
+	b.mu.Lock()
+	missing := b.view == nil
+	b.mu.Unlock()
 	b.mu.Lock()
 	b.shown = true
 	notify := b.onShow
@@ -154,6 +213,12 @@ func (b *browserWindow) Show() {
 	b.win.Invalidate()
 	if notify != nil {
 		notify()
+	}
+	// A window with no page in it is a blank field, so a page that was never
+	// made is asked for here, when the person is looking at the window that
+	// needs it, but off the click that asked for the window.
+	if missing {
+		go b.start()
 	}
 }
 
@@ -214,7 +279,7 @@ func (b *browserWindow) setRead(read func(), state func() (PanelState, bool), on
 // the one action that turns it into a catalog, over the page itself.
 func (b *browserWindow) draw(c *ui.Context) {
 	c.SetTheme(theme)
-	c.Root().Background(contentBg)
+	c.Root().Background(ground)
 
 	var state PanelState
 	canRead := false
@@ -246,14 +311,26 @@ func (b *browserWindow) draw(c *ui.Context) {
 				ui.Text(c, status).FontSize(11).TextColor(textFaint).MaxLines(1)
 			}
 			if canRead {
-				tintedPill(c, "读取这个目录", b.read)
+				iconButton(c, iconCatalog, "读取这个目录", textSoft, b.read)
 			}
 		})
 		ui.Box(c).Height(1).Shrink(0).Background(separator)
 		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 			if view == nil {
-				ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, "浏览器会话不可用。").FontSize(13).TextColor(textSoft)
+				b.mu.Lock()
+				pageErr := b.err
+				b.mu.Unlock()
+				message := "浏览器会话不可用。"
+				if pageErr != nil {
+					message = "浏览器会话没能建立：" + pageErr.Error()
+				}
+				ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(12).Children(func() {
+					ui.Text(c, message).FontSize(13).TextColor(textSoft).
+						TextAlign(ui.Center).MaxLines(4)
+					// A page that failed to exist is worth another try: the
+					// engine is not always ready the turn the window shows,
+					// and the person has no way to ask for it any other way.
+					iconButton(c, iconRetry, "重试", textSoft, b.start)
 				})
 				return
 			}
