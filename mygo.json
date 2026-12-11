@@ -1,8 +1,8 @@
 {
-  "name": "JustNovel",
+  "name": "Just Novel",
   "slug": "justnovel",
   "identifier": "dev.justnovel.app",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "out": "build",
   "macos": {
     "minimumSystemVersion": "13.0"
