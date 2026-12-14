@@ -63,7 +63,7 @@ func (f FontPreset) CSSFamily() string {
 	}
 }
 
-const defaultFrontPageBodyText = "本 EPUB 由 Just Novel 生成，用于个人离线阅读。"
+const defaultFrontPageBodyText = "由 Just Novel 生成，用于个人离线阅读。"
 
 // ChapterRef is a chapter of a catalog, before its text is downloaded.
 type ChapterRef struct {
@@ -108,20 +108,29 @@ type ExportFormat string
 const (
 	FormatEPUB ExportFormat = "epub"
 	FormatTXT  ExportFormat = "txt"
+	// FormatAZW3 is the Kindle's own format, written by converting the EPUB
+	// with Calibre, which the app looks for on this machine.
+	FormatAZW3 ExportFormat = "azw3"
 )
 
 // Ext is the file extension of the format, without the dot.
 func (f ExportFormat) Ext() string {
-	if f == FormatTXT {
+	switch f {
+	case FormatTXT:
 		return "txt"
+	case FormatAZW3:
+		return "azw3"
 	}
 	return "epub"
 }
 
 // Name is what the format is called in the window.
 func (f ExportFormat) Name() string {
-	if f == FormatTXT {
+	switch f {
+	case FormatTXT:
 		return "TXT"
+	case FormatAZW3:
+		return "AZW3"
 	}
 	return "EPUB"
 }
@@ -129,8 +138,11 @@ func (f ExportFormat) Name() string {
 // ParseExportFormat reads a stored format, defaulting to EPUB: every record
 // written before TXT existed says nothing, and meant an EPUB.
 func ParseExportFormat(text string) ExportFormat {
-	if ExportFormat(text) == FormatTXT {
+	switch ExportFormat(text) {
+	case FormatTXT:
 		return FormatTXT
+	case FormatAZW3:
+		return FormatAZW3
 	}
 	return FormatEPUB
 }

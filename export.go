@@ -101,8 +101,11 @@ func (s *Session) beginExport(settings ExportSettings, chapters []Chapter, recor
 
 // buildExport writes the book in the format the settings name.
 func buildExport(settings ExportSettings, chapters []Chapter) ([]byte, error) {
-	if settings.Format == FormatTXT {
+	switch settings.Format {
+	case FormatTXT:
 		return BuildTXT(settings, chapters)
+	case FormatAZW3:
+		return buildAZW3(settings, chapters)
 	}
 	return BuildEPUB(settings, chapters)
 }

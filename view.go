@@ -1575,8 +1575,11 @@ func (a *app) exportDialog(c *ui.Context) {
 			}
 			isTXT := a.exportFormat == FormatTXT.Name()
 			note := "作者、首页说明和封面会写进 EPUB 的首页。"
-			if isTXT {
+			switch a.exportFormat {
+			case FormatTXT.Name():
 				note = "TXT 是一个纯文本文件：书名、作者在前，之后一章一章排下去。"
+			case FormatAZW3.Name():
+				note = "AZW3 给 Kindle：会用 Calibre 从 EPUB 转换，需要本机装有 Calibre。"
 			}
 			sheetTitle(c, "导出设置", note)
 
@@ -1584,7 +1587,7 @@ func (a *app) exportDialog(c *ui.Context) {
 				ui.Column(c).Grow(1).Gap(12).Children(func() {
 					ui.Column(c).Gap(5).Children(func() {
 						fieldLabel(c, "格式")
-						formats := []string{FormatEPUB.Name(), FormatTXT.Name()}
+						formats := []string{FormatEPUB.Name(), FormatTXT.Name(), FormatAZW3.Name()}
 						ui.Select(c, &a.exportFormat, formats).FontSize(13).Height(30).Radius(6).
 							Background(contentBg).Border(1, separatorStrong)
 					})

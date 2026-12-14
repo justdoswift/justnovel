@@ -154,8 +154,11 @@ func (a *app) confirmExport() {
 		a.draft.BodyFont = FontSystem
 	}
 	a.draft.Format = FormatEPUB
-	if a.exportFormat == FormatTXT.Name() {
+	switch a.exportFormat {
+	case FormatTXT.Name():
 		a.draft.Format = FormatTXT
+	case FormatAZW3.Name():
+		a.draft.Format = FormatAZW3
 	}
 	// The chapters left unchecked are the book's own: the choice is kept with
 	// it, so the next export of the same book leaves them out again.
