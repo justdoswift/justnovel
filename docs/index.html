@@ -7,7 +7,7 @@
 <meta name="description" content="Just Novel 是一个 macOS 应用：粘贴目录页地址，它把整本读完，导出一个带目录和封面的 EPUB。断点续传，被站点限流会自己等。免费开源。">
 <meta name="theme-color" content="#f4f3f1">
 <meta property="og:title" content="Just Novel — 三千章的连载，装订成一册书">
-<meta property="og:description" content="粘贴目录页地址，整本读下来，导出带目录和封面的 EPUB。断点续传，限流自己等。">
+<meta property="og:description" content="粘贴目录页地址，整本读下来，导出 EPUB、TXT 或 AZW3，可以挑章节。断点续传，限流自己等。">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://justdoswift.github.io/justnovel/assets/icon.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -794,7 +794,7 @@
     <nav>
       <a href="#flow">怎么用</a>
       <a href="#resume">断点续传</a>
-      <a href="#export">导出的书</a>
+      <a href="#export">导出</a>
       <a href="#sites">站点</a>
       <a class="dl" href="https://github.com/justdoswift/justnovel/releases/latest">下载</a>
     </nav>
@@ -809,7 +809,7 @@
     <h1>三千章的连载，<br>装订成一册书。</h1>
     <p class="lead">
       粘贴目录页地址，它把整本一章一章读下来，导出一个带目录和封面的 EPUB。
-      关掉应用也不丢进度，站点限流它会自己等。
+      也可以出 TXT 或 Kindle 的 AZW3，挑出不要的章节。关掉应用也不丢进度，站点限流它会自己等。
     </p>
     <div class="actions">
       <a class="primary" href="https://github.com/justdoswift/justnovel/releases/latest">
@@ -932,8 +932,8 @@
     <div class="wrap">
       <div class="section-head">
         <p class="kicker">成品</p>
-        <h2>导出的是一本真书。</h2>
-        <p>不是一堆网页，也不是纯文本。目录能跳，封面能显示，阅读器里翻页正常；正文用什么字体、要不要附来源页，导出前可以选。</p>
+        <h2>一本书，三种文件。</h2>
+        <p>EPUB 给大多数阅读器，TXT 给只认纯文本的地方，AZW3 给 Kindle。目录、封面、来源页都在；正文用什么字体、留哪些章节，导出前可以挑。</p>
       </div>
 
       <div class="two">
@@ -966,8 +966,21 @@
             <dt>来源页</dt>
             <dd>把书名、作者和目录页地址留在书里，方便以后核对。</dd>
           </div>
+          <div>
+            <dt>三种文件</dt>
+            <dd>EPUB、TXT、AZW3（Kindle，由本机 Calibre 转换）。</dd>
+          </div>
+          <div>
+            <dt>挑章节</dt>
+            <dd>取消勾选的章不进导出，正文还留着；删掉才丢弃。</dd>
+          </div>
         </dl>
       </div>
+
+      <div class="shot">
+        <img src="assets/sheet-export.png" alt="Just Novel 的导出设置：格式可选 EPUB、TXT 或 AZW3，下面是可勾选的章节列表。" width="600" height="730">
+      </div>
+      <p class="caption">导出前挑格式、挑章节；选 AZW3 时提示需要本机装有 Calibre。</p>
     </div>
   </section>
 

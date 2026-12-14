@@ -5,7 +5,11 @@
   "version": "0.5.6",
   "out": "build",
   "macos": {
-    "minimumSystemVersion": "13.0"
+    "minimumSystemVersion": "13.0",
+    "signingIdentity": "Developer ID Application: Peng Ge (6SUWJ2JVNM)",
+    "notarize": {
+      "keychainProfile": "justwrite-notary"
+    }
   },
   "updates": {
     "publicKey": "n2m6KYnuZ5wMY6X1ADIx2KdSY0vVjE5+BvL78/5vZsw=",
