@@ -150,6 +150,8 @@ func (h *History) Meta(id string) (HistoryRecord, bool) {
 			target = &record.LastExported
 		case "lastExportFileName":
 			target = &record.ExportName
+		case "lastExportPath":
+			target = &record.ExportPath
 		case "title":
 			target = &record.Title
 		case "author":
@@ -253,8 +255,9 @@ func (h *History) idForLocked(sourceURL string) string {
 	return newUUID()
 }
 
-// MarkExported records where a record was last written.
-func (h *History) MarkExported(id, fileName string) {
+// MarkExported records where a record was last written: the file's name, for
+// the row, and its whole path, so the file can still be shown in Finder.
+func (h *History) MarkExported(id, path string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.loadLocked()
@@ -263,14 +266,16 @@ func (h *History) MarkExported(id, fileName string) {
 	for i := range h.index {
 		if h.index[i].ID == id {
 			h.index[i].LastExported = &now
-			h.index[i].ExportName = fileName
+			h.index[i].ExportName = filepath.Base(path)
+			h.index[i].ExportPath = path
 			h.index[i].UpdatedAt = now
 			break
 		}
 	}
 	if record, ok := h.getLocked(id); ok {
 		record.LastExported = &now
-		record.ExportName = fileName
+		record.ExportName = filepath.Base(path)
+		record.ExportPath = path
 		record.UpdatedAt = now
 		_ = h.writeRecordLocked(record)
 	}

@@ -449,12 +449,19 @@ func TestExportDialogShowsSettings(t *testing.T) {
 
 func TestHistoryDialogListsSavedRecords(t *testing.T) {
 	a := testApp(t)
-	record := HistoryRecord{
-		Title: "一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/",
-		TotalChapters: 2, Chapters: []Chapter{{Title: "第一章", Order: 1}},
-	}
-	if _, err := a.history.Save(record); err != nil {
-		t.Fatal(err)
+	for _, record := range []HistoryRecord{
+		{
+			ID: "a", Title: "一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/",
+			TotalChapters: 2, Chapters: []Chapter{{Title: "第一章", Order: 1}},
+		},
+		{
+			ID: "b", Title: "另一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/2/",
+			TotalChapters: 2, Chapters: []Chapter{{Title: "第一章", Order: 1}},
+		},
+	} {
+		if _, err := a.history.Save(record); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	tt := ui.NewTester(a.view, 1280, 820)
@@ -464,10 +471,38 @@ func TestHistoryDialogListsSavedRecords(t *testing.T) {
 	if !a.showHistory {
 		t.Fatal("the history dialog did not open")
 	}
-	for _, want := range []string{"下载历史", "一本书", "1 / 2", "部分 EPUB", "删除记录", "再导出"} {
+	for _, want := range []string{"下载历史", "一本书", "1 / 2", "部分 EPUB", "删除记录", "打开记录"} {
 		if !tt.HasText(want) {
 			t.Errorf("history dialog missing %q; texts: %q", want, tt.Texts())
 		}
+	}
+
+	// A click on a row only switches the sheet to that record: the sheet
+	// stays up and the window behind it keeps what it was showing.
+	before := a.session.Catalog()
+	if err := tt.Click("一本书"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.showHistory {
+		t.Error("clicking a row closed the sheet; only 打开记录 should")
+	}
+	if a.selectedID != "a" {
+		t.Errorf("selected record = %q, want the clicked one", a.selectedID)
+	}
+	if a.session.Catalog() != before {
+		t.Error("clicking a row opened the record instead of only choosing it")
+	}
+
+	// The footer's button is what opens it: the sheet leaves, and the window
+	// comes back to that download.
+	if err := tt.Click("打开记录"); err != nil {
+		t.Fatal(err)
+	}
+	if a.showHistory {
+		t.Error("the sheet stayed up over the download it opened")
+	}
+	if got := a.session.Catalog(); got == nil || got.Title != "一本书" {
+		t.Errorf("the window is not on the chosen record: %+v", got)
 	}
 }
 

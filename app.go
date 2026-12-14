@@ -76,16 +76,60 @@ func newApp(session *Session, panel Panel, history *History) *app {
 }
 
 // openExportDialog opens the export settings of the current session.
-// revealSaved shows the last exported EPUB in Finder, selected in its folder:
+// openInFinder runs the system's open command. It is a variable so a test can
+// watch what the reveal button asks for without putting a Finder window on
+// someone's screen.
+var openInFinder = func(args ...string) error {
+	return exec.Command("open", args...).Run()
+}
+
+// revealSaved shows the last exported book in Finder, selected in its folder:
 // the step after an export is opening the file, not reading a path.
 func (a *app) revealSaved() {
 	path := a.session.LastSaved()
-	if path == "" {
+	target, isDir, ok := revealTarget(path)
+	if !ok {
+		// Saying so is the point: a button that silently does nothing reads
+		// as broken. The file was moved or deleted, and re-exporting is the
+		// way back to it.
+		detail := "这本书还没有导出过文件。"
+		if path != "" {
+			detail = filepath.Base(path) + " 不在原来的位置了，可能已被移动或删除，可以再导出一份。"
+		}
+		a.session.logf(LogWarn, "找不到导出文件", detail)
 		return
 	}
-	// The app is macOS only; the file was written moments ago, and if Finder
-	// itself fails there is nothing the window can usefully say about it.
-	_ = exec.Command("open", "-R", path).Run()
+	// The app is macOS only; if Finder itself fails there is nothing the
+	// window can usefully say about it.
+	if isDir {
+		_ = openInFinder(target)
+		return
+	}
+	_ = openInFinder("-R", target)
+}
+
+// revealTarget is the path Finder should show for a saved book.
+//
+// A history record keeps the file's name, not where it was written, so a bare
+// name is resolved against the Downloads folder the app saves to. A file that
+// has since been moved or deleted falls back to the folder it was written in:
+// showing that folder is still an answer, where doing nothing looked like the
+// button was broken.
+func revealTarget(path string) (target string, isDir bool, ok bool) {
+	if path == "" {
+		return "", false, false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(downloadsDir(), path)
+	}
+	if info, err := os.Stat(path); err == nil {
+		return path, info.IsDir(), true
+	}
+	dir := filepath.Dir(path)
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return dir, true, true
+	}
+	return "", false, false
 }
 
 func (a *app) openExportDialog() {
@@ -229,36 +273,18 @@ func (a *app) openHistoryRecord(id string) {
 	a.openHistory()
 }
 
-// openRecent is what a row of the shelf does: the record opens as the book it
-// saved, at the point it reached, with its own log, its chapters and its
-// export. A record the run did not finish opens paused, and the footer offers
-// to carry it on.
-func (a *app) openRecent(record HistorySummary) {
-	saved, ok := a.history.Get(record.ID)
-	if !ok {
-		a.openHistoryRecord(record.ID)
-		return
-	}
-	if a.session.Busy() {
-		// A run in flight owns the window; opening another book over it
-		// would throw away what it is reading.
-		a.openHistoryRecord(record.ID)
-		return
-	}
-	a.showHistory = false
-	a.selectedID = record.ID
-	a.session.ResumeRecord(saved)
-}
-
-// selectHistory chooses a record and decodes its cover once. Only the
-// record's details are read: the chapters wait until an export asks for them.
+// selectHistory switches the sheet to a record: its title, its cover and its
+// details change, and opening it is the separate step the footer's button
+// takes. Nothing is loaded from disk beyond the summary, so moving through a
+// long history stays quick.
 //
-// The decode happens off the UI thread: a record's cover is a book jacket,
-// often more than a thousand pixels wide, and decoding one took about 13 ms,
-// which is enough for clicking a row to feel like it stuck. The result comes
-// back only if the same record is still the selected one.
+// The cover decodes off the UI thread: a record's jacket is often more than a
+// thousand pixels wide, and decoding one took about 13 ms, enough for clicking
+// a row to feel like it stuck. The result comes back only if the same record
+// is still the chosen one.
 func (a *app) selectHistory(id string) {
 	a.selectedID = id
+	a.historyError = ""
 	if id == a.historyCoverID {
 		return
 	}
@@ -296,6 +322,31 @@ func (a *app) selectHistory(id string) {
 	}()
 }
 
+// openRecord is what the history sheet does with a record: it puts the
+// window back on that download. The book comes back exactly as it was left,
+// its progress, its log and its chapters in place, paused if the run did not
+// finish; from there it can be carried on, edited or exported. A run in
+// flight keeps the window, and the sheet stays up instead of throwing its
+// work away.
+func (a *app) openRecord(summary HistorySummary) {
+	if summary.ID == "" {
+		return
+	}
+	a.selectedID = summary.ID
+	if a.session.Busy() {
+		a.historyError = "正在下载别的书，先停下来再打开这条记录。"
+		return
+	}
+	saved, ok := a.history.Get(summary.ID)
+	if !ok {
+		a.historyError = "这条记录的文件找不到了。"
+		return
+	}
+	a.showHistory = false
+	a.historyError = ""
+	a.session.ResumeRecord(saved)
+}
+
 // selectedSummary is the row the dialog shows, from the index it already
 // read: the sheet draws from this, never from the record's chapters.
 func (a *app) selectedSummary() (HistorySummary, bool) {
@@ -323,20 +374,6 @@ func (a *app) selectedRecord() (HistoryRecord, bool) {
 		return HistoryRecord{}, false
 	}
 	return a.history.Get(a.selectedID)
-}
-
-// exportHistory writes a saved record again.
-func (a *app) exportHistory() {
-	record, ok := a.selectedRecord()
-	if !ok || len(record.Chapters) == 0 {
-		return
-	}
-	settings := record.Settings
-	if settings.Total == 0 {
-		settings.Total = record.TotalChapters
-	}
-	a.showHistory = false
-	a.session.beginExport(settings, record.Chapters, record.ID, true)
 }
 
 // deleteHistory removes the selected record.

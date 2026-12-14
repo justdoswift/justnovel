@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -833,8 +834,12 @@ func (s *Session) ResumeRecord(record HistoryRecord) {
 	s.chapters = kept
 	s.next = next
 	s.recordID = record.ID
-	if record.ExportName != "" {
-		s.lastSaved = record.ExportName
+	if record.ExportPath != "" {
+		s.lastSaved = record.ExportPath
+	} else if record.ExportName != "" {
+		// Records written before the path was kept hold only the name; the
+		// book was saved into Downloads, so that is where to look.
+		s.lastSaved = filepath.Join(downloadsDir(), record.ExportName)
 	}
 	s.progress = &Progress{
 		Completed: len(kept), Total: len(book.Chapters),

@@ -88,7 +88,7 @@ func (s *Session) beginExport(settings ExportSettings, chapters []Chapter, recor
 			return
 		}
 		if recordID != "" && s.history != nil {
-			s.history.MarkExported(recordID, filepath.Base(path))
+			s.history.MarkExported(recordID, path)
 		}
 
 		finish(func() {

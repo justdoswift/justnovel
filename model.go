@@ -195,11 +195,15 @@ func (c *BookCatalog) ApplySettings(s ExportSettings) {
 
 // HistoryRecord is one saved download, kept so it can be exported again.
 type HistoryRecord struct {
-	ID            string         `json:"id"`
-	CreatedAt     time.Time      `json:"createdAt"`
-	UpdatedAt     time.Time      `json:"updatedAt"`
-	LastExported  *time.Time     `json:"lastExportedAt,omitempty"`
-	ExportName    string         `json:"lastExportFileName,omitempty"`
+	ID           string     `json:"id"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	LastExported *time.Time `json:"lastExportedAt,omitempty"`
+	ExportName   string     `json:"lastExportFileName,omitempty"`
+	// ExportPath is where the last export was written. The file's name alone
+	// is not enough to find it once the person has moved it, and a path that
+	// is only a name made the reveal button do nothing.
+	ExportPath    string         `json:"lastExportPath,omitempty"`
 	Title         string         `json:"title"`
 	Author        string         `json:"author"`
 	SourceURL     string         `json:"sourceURL"`
@@ -232,6 +236,7 @@ func (r HistoryRecord) Summary() HistorySummary {
 		UpdatedAt:     r.UpdatedAt,
 		LastExported:  r.LastExported,
 		ExportName:    r.ExportName,
+		ExportPath:    r.ExportPath,
 		Title:         r.Title,
 		Author:        r.Author,
 		SourceURL:     r.SourceURL,
@@ -250,6 +255,7 @@ type HistorySummary struct {
 	UpdatedAt     time.Time  `json:"updatedAt"`
 	LastExported  *time.Time `json:"lastExportedAt,omitempty"`
 	ExportName    string     `json:"lastExportFileName,omitempty"`
+	ExportPath    string     `json:"lastExportPath,omitempty"`
 	Title         string     `json:"title"`
 	Author        string     `json:"author"`
 	SourceURL     string     `json:"sourceURL"`

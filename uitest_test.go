@@ -415,7 +415,9 @@ var shootStates = []shootState{
 				panic(err)
 			}
 		}
-		a.openHistoryRecord("m0")
+		// The newest record is what the sheet opens on, and its row is the
+		// last one: revealing it scrolls the list to its end.
+		a.openHistory()
 	}},
 	{"11-stop-alert", func(a *app) {
 		pausedBook(a)

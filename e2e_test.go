@@ -403,7 +403,7 @@ func TestAPausedDownloadCarriesOnAfterARestart(t *testing.T) {
 	if !summary.CanResume() {
 		t.Fatalf("the shelf does not offer to resume: %+v", summary)
 	}
-	a.openRecent(summary)
+	a.openRecord(summary)
 	// Opening a record looks at it rather than restarting it: the book comes
 	// back paused at the chapter the run had reached.
 	if got := a.session.Phase(); got != PhasePaused {

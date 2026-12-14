@@ -569,7 +569,7 @@ func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
 					// the person's next step on it is to carry on, and the
 					// history sheet is where they go for anything else.
 					row := clickableRow(ui.Row(c).Height(44).Gap(10).
-						AlignItems(ui.Center), record.Title, func() { a.openRecent(record) })
+						AlignItems(ui.Center), record.Title, func() { a.openRecord(record) })
 					if row.Hovered() {
 						row.Background(fill)
 					}
@@ -1774,12 +1774,14 @@ func (a *app) historyDialog(c *ui.Context) {
 	const width float32 = 680
 	// The detail column is what the card is sized to: the list has a ceiling so
 	// a long history scrolls instead of stretching the card down the window.
-	const listMax float32 = 300
+	// The ceiling leaves room for the title above and the footer below; a
+	// taller list ran past the card's bottom edge and was cut there.
+	const listMax float32 = 250
 	rows := len(a.historyList)
 
 	a.card(c, &a.showHistory, width, func() {
 		ui.Column(c).Fill().Gap(14).Children(func() {
-			sheetTitle(c, "下载历史", "每次下载都会存一份快照，可以随时重新导出。")
+			sheetTitle(c, "下载历史", "选中一条记录，点「打开记录」回到那次下载。")
 
 			ui.Row(c).Grow(1).MinHeight(0).Gap(16).AlignItems(ui.Stretch).Children(func() {
 				// The records are a source list on their own quiet surface: the
@@ -1809,6 +1811,9 @@ func (a *app) historyDialog(c *ui.Context) {
 					ui.List(c, &a.historyState, len(a.historyList), func(i int) {
 						record := a.historyList[i]
 						selected := record.ID == a.selectedID
+						// A click switches the sheet to this record; opening
+						// it is the footer's step, so moving through the
+						// history never closes the sheet by accident.
 						row := clickableRow(ui.Row(c).Height(44).Padding(5, 8).Radius(6).Gap(8).
 							AlignItems(ui.Center), record.Title, func() { a.selectHistory(record.ID) })
 						// A tint, not a solid blue block: these rows carry two
@@ -1902,11 +1907,17 @@ func (a *app) historyDialog(c *ui.Context) {
 				}
 
 				ui.Spacer(c)
-				_, ok := a.selectedSummary()
-				// The record exports in the format it was saved with, so the
-				// button names the act rather than one file type.
-				ui.PrimaryButton(c, "再导出").FontSize(12).Height(28).Padding(0, 12).Radius(14).
-					Disabled(!ok).OnClick(a.exportHistory)
+				summary, ok := a.selectedSummary()
+				// The record opens as the download it was: its progress, its
+				// log and its chapters, ready to carry on or export. Exporting
+				// is a step inside that screen, not the only thing a record is
+				// good for.
+				label := "打开记录"
+				if ok && summary.CanResume() {
+					label = "继续下载"
+				}
+				ui.PrimaryButton(c, label).FontSize(12).Height(28).Padding(0, 12).Radius(14).
+					Disabled(!ok).OnClick(func() { a.openRecord(summary) })
 			})
 		})
 	})
