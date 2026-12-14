@@ -517,6 +517,10 @@
   }
 
   .shot img { width: 100%; }
+  /* The panel crop already carries its own margins; a frame around it would
+     draw a second border a few pixels inside the panel's edge. */
+  .shot.bare { border: 0; box-shadow: none; background: transparent; }
+  .shot.bare img { width: 568px; max-width: 100%; margin: 0 auto; display: block; }
 
   .shot.shelf { max-width: 820px; }
 
@@ -526,6 +530,9 @@
   @media (max-width: 620px) {
     .shot.shelf { display: none; }
     .records { display: block; }
+    /* The narrow crop is already the full form column; stretching it to the
+       card would only blow the type up. */
+    .shot.bare img { width: 374px; }
   }
 
   .caption {
@@ -818,7 +825,7 @@
       </a>
       <a class="ghost" href="https://github.com/justdoswift/justnovel">看源码 ↗</a>
     </div>
-    <p class="meta">0.5.4 · 仅 Apple 芯片，需 macOS 13 或更新</p>
+    <p class="meta">0.5.6 · 仅 Apple 芯片，需 macOS 13 或更新</p>
 
     <figure class="book" aria-hidden="true">
       <div class="book-thick">
@@ -977,8 +984,11 @@
         </dl>
       </div>
 
-      <div class="shot">
-        <img src="assets/sheet-export.png" alt="Just Novel 的导出设置：格式可选 EPUB、TXT 或 AZW3，下面是可勾选的章节列表。" width="600" height="730">
+      <div class="shot bare">
+        <picture>
+          <source media="(max-width: 620px)" srcset="assets/sheet-export-narrow.png">
+          <img src="assets/sheet-export.png" alt="Just Novel 的导出设置：格式可选 EPUB、TXT 或 AZW3，下面是可勾选的章节列表。" width="568" height="718">
+        </picture>
       </div>
       <p class="caption">导出前挑格式、挑章节；选 AZW3 时提示需要本机装有 Calibre。</p>
     </div>
@@ -1013,7 +1023,7 @@
         </a>
         <a class="ghost" href="https://github.com/justdoswift/justnovel">GitHub ↗</a>
       </div>
-      <p class="meta">0.5.4 · 仅 Apple 芯片，需 macOS 13 或更新</p>
+      <p class="meta">0.5.6 · 仅 Apple 芯片，需 macOS 13 或更新</p>
     </div>
   </section>
 
