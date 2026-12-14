@@ -259,7 +259,10 @@ func (s *Session) CanReadPanelPage() bool {
 	if s.panel == nil || s.phase.Busy() {
 		return false
 	}
-	page := strings.TrimSpace(s.panel.URL())
+	// The address the panel last reported, not the page itself: this runs
+	// while the browser window draws, and asking the page would wait on the
+	// main thread that is drawing it.
+	page := strings.TrimSpace(s.panel.Address())
 	if page == "" || page == "about:blank" {
 		return false
 	}
@@ -1102,6 +1105,9 @@ func (s *Session) removeChapter(order int) {
 	if s.phase.Busy() {
 		return
 	}
+	// Deleting the chapter's text is the one edit that cannot be undone by
+	// ticking it again: the export leaves a chapter out by unchecking it, and
+	// only a deliberate delete takes the words away.
 	chapters := s.chapters[:0]
 	for _, chapter := range s.chapters {
 		if chapter.Order != order {
@@ -1110,6 +1116,55 @@ func (s *Session) removeChapter(order int) {
 	}
 	s.chapters = chapters
 	if s.catalog != nil {
+		// A chapter whose text is gone is out of the export too, or the
+		// export would list a chapter it does not contain.
+		excluded := append(s.catalog.Excluded, order)
+		slices.Sort(excluded)
+		s.catalog.Excluded = excluded
 		s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.next, s.recordID)
 	}
+}
+
+// Excluded is the set of chapters the book's export leaves out, by order.
+func (s *Session) Excluded() map[int]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int]bool, len(s.catalogExcluded()))
+	for _, order := range s.catalogExcluded() {
+		out[order] = true
+	}
+	return out
+}
+
+// catalogExcluded is the book's list of chapters left out of its export.
+func (s *Session) catalogExcluded() []int {
+	if s.catalog == nil {
+		return nil
+	}
+	return s.catalog.Excluded
+}
+
+// toggleChapter puts one chapter into the export or takes it out, and keeps
+// the choice with the book so the next export leaves it the same way.
+func (s *Session) toggleChapter(order int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.catalog == nil || s.phase.Busy() {
+		return
+	}
+	kept := s.catalog.Excluded[:0]
+	found := false
+	for _, excluded := range s.catalog.Excluded {
+		if excluded == order {
+			found = true
+			continue
+		}
+		kept = append(kept, excluded)
+	}
+	if !found {
+		kept = append(kept, order)
+		slices.Sort(kept)
+	}
+	s.catalog.Excluded = kept
+	s.recordID = s.saveHistoryLocked(*s.catalog, s.chapters, s.next, s.recordID)
 }

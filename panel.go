@@ -33,8 +33,12 @@ type Panel interface {
 	SubmitSearchAfterLoad(query string)
 	// HTML is the page the panel shows.
 	HTML() string
-	// URL is the address the panel shows.
+	// URL is the address the panel shows, read from the page: it waits on the
+	// main thread, so only code off the main thread may call it.
 	URL() string
+	// Address is the address the panel last reported, without asking the
+	// page: drawing code reads this one.
+	Address() string
 	// Sync reads the panel's cookies and page.
 	Sync(ctx context.Context) (html string, cookies []*http.Cookie, agent string, err error)
 	// Cookies are the site's cookies, HTTPOnly ones included.

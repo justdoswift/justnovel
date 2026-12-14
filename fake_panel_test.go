@@ -71,6 +71,9 @@ func (p *fakePanel) HTML() string { return p.page.HTML() }
 // URL is the address the panel would show.
 func (p *fakePanel) URL() string { return p.page.URL() }
 
+// Address is what the fake last reported, the page it shows.
+func (p *fakePanel) Address() string { return p.page.URL() }
+
 // SubmitSearchAfterLoad records a POST search.
 func (p *fakePanel) SubmitSearchAfterLoad(query string) {
 	p.mu.Lock()

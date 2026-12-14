@@ -84,3 +84,45 @@ func TestAnExportWithNoChosenChapterIsRefused(t *testing.T) {
 		t.Errorf("message = %q", a.session.Message())
 	}
 }
+
+// Unchecking a chapter keeps its text and leaves it out of the export; only a
+// deliberate delete takes the words away. Both are the book's, so the next
+// export of the same book behaves the same.
+func TestAChapterCanBeLeftOutWithoutDeletingIt(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters: sampleRefs(3),
+	}
+	a.session.chapters = sampleChapters(3)
+
+	a.session.toggleChapter(2)
+	if kept := len(a.session.Chapters()); kept != 3 {
+		t.Fatalf("unchecking dropped a chapter: %d left", kept)
+	}
+	if !a.session.Excluded()[2] {
+		t.Fatal("the chapter is still in the export")
+	}
+
+	settings := a.session.catalog.Settings()
+	settings.Format = FormatTXT
+	a.session.beginExport(settings, a.session.chapters, "", false)
+	waitFor(t, func() bool { return a.session.Phase() == PhaseFinished })
+	data, err := os.ReadFile(a.session.LastSaved())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "第2章") {
+		t.Errorf("the unchecked chapter is in the export:\n%s", data)
+	}
+
+	// Deleting is the other thing: the text goes, and the book remembers it is
+	// gone so the export never lists a chapter it does not hold.
+	a.session.removeChapter(1)
+	if kept := len(a.session.Chapters()); kept != 2 {
+		t.Errorf("after deleting one, %d chapters are left, want 2", kept)
+	}
+	if !a.session.Excluded()[1] {
+		t.Error("the deleted chapter is still listed for export")
+	}
+}

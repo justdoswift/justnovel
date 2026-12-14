@@ -955,10 +955,16 @@ func panelStatus(state PanelState) string {
 	if state.Manual {
 		return "需要在页面里完成验证"
 	}
-	if state.Loading {
-		return "加载中…"
-	}
+	// A page on its way says so with a spinner beside the title, not a word:
+	// see panelLoading.
 	return ""
+}
+
+// panelLoading reports whether the page is on its way, which the browser
+// window shows as a spinner: a word that says "loading" beside a page that is
+// visibly blank adds nothing, and a turning mark reads at a glance.
+func panelLoading(state PanelState) bool {
+	return state.LastError == "" && !state.Manual && state.Loading
 }
 
 // logTable is the run's record: the same rows the shelf uses, with a status
@@ -1932,21 +1938,48 @@ func detailRow(c *ui.Context, title, value string) {
 
 func (a *app) chaptersDialog(c *ui.Context) {
 	chapters := a.session.Chapters()
-	height := float32(210 + min(len(chapters), 6)*33)
+	excluded := a.session.Excluded()
+	height := float32(240 + min(len(chapters), 6)*33)
+
+	included := 0
+	for _, chapter := range chapters {
+		if !excluded[chapter.Order] {
+			included++
+		}
+	}
 
 	a.sheet(c, &a.showChapters, func() {
-		ui.Column(c).Width(460).Height(height).Gap(14).Children(func() {
-			sheetTitle(c, "已下载章节",
-				fmt.Sprintf("共 %d 章 · 删除只影响导出，不回退下载进度", len(chapters)))
+		ui.Column(c).Width(480).Height(height).Gap(14).Children(func() {
+			sheetTitle(c, "章节",
+				fmt.Sprintf("导出 %d / %d 章 · 取消勾选只是不进导出，删掉才是丢弃正文", included, len(chapters)))
 
 			ui.List(c, nil, len(chapters), func(i int) {
 				chapter := chapters[i]
-				ui.Row(c).Padding(0, 4).Height(32).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, chapter.Title).FontSize(13).TextColor(textMain).Grow(1).MaxLines(1).Tooltip(chapter.Title)
+				on := !excluded[chapter.Order]
+				row := ui.Row(c).Padding(0, 4).Height(32).Gap(10).AlignItems(ui.Center).
+					Focusable().Role(ui.RoleCheckBox).Label(chapter.Title).Cursor(ui.CursorPointer).Checked(on)
+				if row.Hovered() {
+					row.Background(fill)
+				}
+				row.Transition(hoverTransition)
+				row.Children(func() {
+					box := ui.Box(c).Size(14, 14).Shrink(0).Radius(3).Border(1, separatorStrong)
+					if on {
+						box.Background(accent).Border(1, accent)
+						box.Children(func() {
+							ui.Icon(c, iconCheck).Size(10, 10).TextColor(accentInk)
+						})
+					}
+					titleColor := textMain
+					if !on {
+						titleColor = textFaint
+					}
+					ui.Text(c, chapter.Title).FontSize(13).TextColor(titleColor).Grow(1).
+						MaxLines(1).Tooltip(chapter.Title)
 					if a.editChapters && !a.session.Busy() {
 						// Quiet until the pointer is on it: a red word on
 						// every row would read as nine dangers, not one.
-						remove := ui.Button(c, "移除").FontSize(11).Height(24).Padding(0, 8).
+						remove := ui.Button(c, "删掉").FontSize(11).Height(24).Padding(0, 8).
 							Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSidebar)
 						if remove.Hovered() {
 							remove.Background(fill).TextColor(dangerText)
@@ -1956,6 +1989,10 @@ func (a *app) chaptersDialog(c *ui.Context) {
 						}
 					}
 				})
+				toggle := func() { a.session.toggleChapter(chapter.Order) }
+				row.OnClick(toggle)
+				row.OnShortcut(0, ui.KeyEnter, toggle)
+				row.OnShortcut(0, ui.KeySpace, toggle)
 				ui.Divider(c).Background(separator)
 			}).Grow(1)
 
@@ -1969,7 +2006,7 @@ func (a *app) chaptersDialog(c *ui.Context) {
 						ui.PrimaryButton(c, "完成").FontSize(12).Height(28).Padding(0, 14).
 							Radius(14).OnClick(func() { a.editChapters = false })
 					} else {
-						ui.Button(c, "编辑").FontSize(12).Height(28).Padding(0, 12).
+						ui.Button(c, "删掉一些章节").FontSize(12).Height(28).Padding(0, 12).
 							OnClick(func() { a.editChapters = true })
 					}
 				}

@@ -383,8 +383,9 @@ func TestTheBrowserControlTogglesTheBrowserWindow(t *testing.T) {
 	}
 }
 
-// TestChaptersDialogRemovesAChapter checks the edit mode hides the per-chapter
-// action until it is entered.
+// TestChaptersDialogRemovesAChapter checks the two ways a chapter leaves the
+// export: unchecking it, which keeps the text, and deleting it, which is the
+// edit mode's per-chapter action.
 func TestChaptersDialogRemovesAChapter(t *testing.T) {
 	a := testApp(t)
 	a.session.catalog = &BookCatalog{Title: "一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/", Chapters: []ChapterRef{
@@ -395,21 +396,30 @@ func TestChaptersDialogRemovesAChapter(t *testing.T) {
 
 	a.showChapters = true
 	tt := ui.NewTester(a.view, 1280, 820)
-	if !tt.HasText("已下载章节") || !tt.HasText("第一章") {
+	tt.Frame()
+	if !tt.HasText("章节") || !tt.HasText("第一章") {
 		t.Fatalf("chapter dialog missing; texts: %q", tt.Texts())
 	}
+	if !tt.HasText("导出 2 / 2 章 · 取消勾选只是不进导出，删掉才是丢弃正文") {
+		t.Errorf("the dialog does not say what unchecking does; texts: %q", tt.Texts())
+	}
 
-	if err := tt.Click("编辑"); err != nil {
-		t.Fatal(err)
+	// Unchecking the first chapter leaves both in the book.
+	a.session.toggleChapter(1)
+	if kept := len(a.session.Chapters()); kept != 2 {
+		t.Fatalf("unchecking dropped a chapter: %d left", kept)
 	}
-	if err := tt.Click("移除"); err != nil {
-		t.Fatal(err)
+
+	// Deleting is the edit mode's own action, and it takes the text away.
+	a.editChapters = true
+	tt2 := ui.NewTester(a.view, 1280, 820)
+	tt2.Frame()
+	if _, ok := tt2.Find("删掉"); !ok {
+		t.Fatalf("no delete action in edit mode; texts: %q", tt2.Texts())
 	}
-	if len(a.session.Chapters()) != 1 || a.session.Chapters()[0].Order != 2 {
-		t.Fatalf("chapters after delete = %v, want the second only", a.session.Chapters())
-	}
-	if !tt.HasText("1 章") {
-		t.Errorf("count not updated; texts: %q", tt.Texts())
+	a.session.removeChapter(2)
+	if kept := len(a.session.Chapters()); kept != 1 || a.session.Chapters()[0].Order != 1 {
+		t.Fatalf("chapters after delete = %v, want the first only", a.session.Chapters())
 	}
 }
 

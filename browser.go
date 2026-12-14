@@ -45,6 +45,8 @@ type browserPanel struct {
 	loaded    bool
 	cookies   int
 	userAgent string
+	// address is the page's last reported address, for drawing code.
+	address string
 
 	// onLoaded runs once each time a page finishes loading. The app sets it
 	// per operation and clears it when the operation ends, so a page that
@@ -81,6 +83,11 @@ func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
 	}
 
 	view.Page().OnDidFinishLoad(func() {
+		if address := p.URL(); address != "" {
+			p.mu.Lock()
+			p.address = address
+			p.mu.Unlock()
+		}
 		p.mu.Lock()
 		loading, manual := p.loading, p.manual
 		onLoaded := p.onLoaded
@@ -311,8 +318,23 @@ func (p *browserPanel) HTML() string {
 }
 
 // URL is the address the panel is showing.
+//
+// This asks the page, which waits on the main thread: it is for code running
+// off the main thread, such as reading the page a person asked for. Drawing
+// code reads Address instead, which never waits.
 func (p *browserPanel) URL() string {
 	return p.eval("location.href")
+}
+
+// Address is the address the panel last reported, without asking the page.
+//
+// The page's load events keep it current, and drawing code reads this: a view
+// that asked the page for its address ran a call that waits on the main
+// thread, and drawing happens on that same thread, so it waited on itself.
+func (p *browserPanel) Address() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.address
 }
 
 // SubmitSearchAfterLoad fills the site's own search form and submits it, for a

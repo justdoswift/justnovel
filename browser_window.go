@@ -347,6 +347,9 @@ func (b *browserWindow) draw(c *ui.Context) {
 			}
 			ui.Text(c, title).FontSize(12).TextColor(textSoft).
 				Grow(1).MinWidth(0).MaxLines(1).Tooltip(title)
+			if panelLoading(state) {
+				ui.Spinner(c).Size(11, 11).Shrink(0)
+			}
 			if status := panelStatus(state); status != "" {
 				ui.Text(c, status).FontSize(11).TextColor(textFaint).MaxLines(1)
 			}
