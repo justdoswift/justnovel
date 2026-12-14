@@ -82,14 +82,22 @@ func TestBuildEPUBStructure(t *testing.T) {
 }
 
 func TestExportFileName(t *testing.T) {
-	if got := ExportFileName("极道天魔", 567, 567); got != "极道天魔.epub" {
+	if got := ExportFileName("极道天魔", 567, 567, FormatEPUB); got != "极道天魔.epub" {
 		t.Errorf("complete name = %q", got)
 	}
-	if got := ExportFileName("极道天魔", 12, 567); got != "极道天魔-partial-12-of-567.epub" {
+	if got := ExportFileName("极道天魔", 12, 567, FormatEPUB); got != "极道天魔-partial-12-of-567.epub" {
 		t.Errorf("partial name = %q", got)
 	}
-	if got := ExportFileName("a/b:c", 1, 1); got != "a-b-c.epub" {
+	if got := ExportFileName("a/b:c", 1, 1, FormatEPUB); got != "a-b-c.epub" {
 		t.Errorf("unsafe name = %q", got)
+	}
+	// A text export keeps the same name and changes only the extension, so a
+	// book exported both ways lands side by side.
+	if got := ExportFileName("极道天魔", 567, 567, FormatTXT); got != "极道天魔.txt" {
+		t.Errorf("txt name = %q", got)
+	}
+	if got := ExportFileName("极道天魔", 12, 567, FormatTXT); got != "极道天魔-partial-12-of-567.txt" {
+		t.Errorf("txt partial name = %q", got)
 	}
 }
 

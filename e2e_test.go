@@ -404,9 +404,15 @@ func TestAPausedDownloadCarriesOnAfterARestart(t *testing.T) {
 		t.Fatalf("the shelf does not offer to resume: %+v", summary)
 	}
 	a.openRecent(summary)
-	if a.session.Phase() != PhaseDownloading && a.session.Phase() != PhasePaused {
-		t.Fatalf("phase after resuming = %v", a.session.Phase())
+	// Opening a record looks at it rather than restarting it: the book comes
+	// back paused at the chapter the run had reached.
+	if got := a.session.Phase(); got != PhasePaused {
+		t.Fatalf("phase after opening the record = %v, want paused", got)
 	}
+	if kept := len(a.session.Chapters()); kept == 0 || kept >= 40 {
+		t.Fatalf("the opened record kept %d chapters, want the part it had", kept)
+	}
+	a.session.resumeDownload()
 	waitFor(t, func() bool {
 		p := a.session.Phase()
 		// Finished, not building: the EPUB is written by another goroutine, and

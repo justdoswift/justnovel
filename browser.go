@@ -243,20 +243,16 @@ func (p *browserPanel) ShowBrowser() {
 // engine never comes.
 func (p *browserPanel) openWhenReady(page string) {
 	go func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			p.mu.Lock()
-			view := p.view
-			browser := p.browser
-			p.mu.Unlock()
-			if view != nil {
-				p.Open(page)
-				return
-			}
-			if browser != nil {
-				browser.start()
-			}
-			time.Sleep(50 * time.Millisecond)
+		p.mu.Lock()
+		browser := p.browser
+		p.mu.Unlock()
+		if browser == nil {
+			return
+		}
+		// One wait, on the page itself: no polling, and no second attempt to
+		// make the page from here.
+		if browser.ensureView() {
+			p.Open(page)
 		}
 	}()
 }

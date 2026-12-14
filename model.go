@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -90,10 +91,49 @@ type BookCatalog struct {
 	CoverImage    []byte       `json:"coverImage,omitempty"`
 	CoverType     string       `json:"coverType,omitempty"`
 	CoverExt      string       `json:"coverExt,omitempty"`
+	// Format is what this book is exported as; empty means EPUB.
+	Format ExportFormat `json:"format,omitempty"`
+	// Excluded lists the chapters left out of the export, by order.
+	Excluded []int `json:"excluded,omitempty"`
 }
 
 // HasCover reports whether the catalog carries a cover image.
 func (c BookCatalog) HasCover() bool { return len(c.CoverImage) > 0 }
+
+// ExportFormat is the file a run is written as. A reader that takes EPUB
+// takes TXT as well, and a TXT is what a plain text reader, a watch or a
+// phone's built-in books app opens without any of EPUB's structure.
+type ExportFormat string
+
+const (
+	FormatEPUB ExportFormat = "epub"
+	FormatTXT  ExportFormat = "txt"
+)
+
+// Ext is the file extension of the format, without the dot.
+func (f ExportFormat) Ext() string {
+	if f == FormatTXT {
+		return "txt"
+	}
+	return "epub"
+}
+
+// Name is what the format is called in the window.
+func (f ExportFormat) Name() string {
+	if f == FormatTXT {
+		return "TXT"
+	}
+	return "EPUB"
+}
+
+// ParseExportFormat reads a stored format, defaulting to EPUB: every record
+// written before TXT existed says nothing, and meant an EPUB.
+func ParseExportFormat(text string) ExportFormat {
+	if ExportFormat(text) == FormatTXT {
+		return FormatTXT
+	}
+	return FormatEPUB
+}
 
 // ExportSettings are the title page settings an export uses.
 type ExportSettings struct {
@@ -107,6 +147,11 @@ type ExportSettings struct {
 	CoverImage []byte
 	CoverType  string
 	CoverExt   string
+	Format     ExportFormat
+	// Excluded names the chapters this book leaves out of its export: a
+	// chapter that is a notice from the site, or one the person does not
+	// want in the book, without deleting what was downloaded.
+	Excluded []int
 }
 
 // Settings builds the export settings of the catalog.
@@ -122,6 +167,8 @@ func (c BookCatalog) Settings() ExportSettings {
 		CoverImage: c.CoverImage,
 		CoverType:  c.CoverType,
 		CoverExt:   c.CoverExt,
+		Format:     c.Format,
+		Excluded:   slices.Clone(c.Excluded),
 	}
 }
 
@@ -130,6 +177,8 @@ func (c *BookCatalog) ApplySettings(s ExportSettings) {
 	c.Title, c.Author, c.SourceURL = s.Title, s.Author, s.SourceURL
 	c.BodyFont, c.FrontPageText, c.ShowSource = s.BodyFont, s.FrontText, s.ShowSource
 	c.CoverImage, c.CoverType, c.CoverExt = s.CoverImage, s.CoverType, s.CoverExt
+	c.Format = s.Format
+	c.Excluded = slices.Clone(s.Excluded)
 }
 
 // HistoryRecord is one saved download, kept so it can be exported again.
@@ -178,6 +227,7 @@ func (r HistoryRecord) Summary() HistorySummary {
 		Downloaded:    len(r.Chapters),
 		Unfinished:    r.Unfinished,
 		ReadChapters:  r.ReadChapters,
+		Format:        r.Settings.Format,
 	}
 }
 
@@ -197,6 +247,8 @@ type HistorySummary struct {
 	// ReadChapters how far into the catalog it got.
 	Unfinished   bool `json:"unfinished,omitempty"`
 	ReadChapters int  `json:"readChapters,omitempty"`
+	// Format is what this book was last exported as, so the row can say so.
+	Format ExportFormat `json:"format,omitempty"`
 }
 
 // Downloaded counts the chapters the record holds.

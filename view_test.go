@@ -454,7 +454,7 @@ func TestHistoryDialogListsSavedRecords(t *testing.T) {
 	if !a.showHistory {
 		t.Fatal("the history dialog did not open")
 	}
-	for _, want := range []string{"下载历史", "一本书", "1 / 2", "部分 EPUB", "删除记录", "导出 EPUB"} {
+	for _, want := range []string{"下载历史", "一本书", "1 / 2", "部分 EPUB", "删除记录", "再导出"} {
 		if !tt.HasText(want) {
 			t.Errorf("history dialog missing %q; texts: %q", want, tt.Texts())
 		}
@@ -1014,7 +1014,7 @@ func TestTheHistorySheetFitsItsContent(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 1180, 760)
 	tt.Frame()
-	message, ok := tt.Find("此记录保存了完整下载内容，你可以直接再次导出文件。")
+	message, ok := tt.Find("打开后可以挑章节或再次导出，也可以在原位置重新读一遍。")
 	if !ok {
 		t.Fatalf("no detail message; texts: %q", tt.Texts())
 	}

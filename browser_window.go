@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"sync"
 
@@ -33,9 +34,11 @@ type browserWindow struct {
 	// quitting says the app is on its way out, so this window's close is the
 	// quit's, not the person clicking it away.
 	quitting bool
-	// making says a page is being created right now, so a second caller waits
-	// for that one instead of making another.
-	making bool
+	// making, when set, is the page being created right now: its channel is
+	// closed once the attempt is over, and every other caller waits on it
+	// instead of making a second page. One maker is what keeps the engine
+	// from being asked twice at once, which froze the app.
+	making chan struct{}
 	// mu guards the callbacks and shown, which the app's goroutines reach
 	// while the window draws on the main thread.
 	mu sync.Mutex
@@ -125,51 +128,88 @@ func (b *browserWindow) start() {
 	if b == nil || b.win == nil {
 		return
 	}
+	b.ensureView()
+}
+
+// ensureView makes the page if there is none, and answers once it exists or
+// the engine has said why it cannot.
+//
+// Every caller comes through here, and only one goroutine ever makes a page:
+// a request is handed to that one, and a caller that needs the page waits for
+// it. Before this, each caller tried to make the page itself and guarded the
+// attempt with a flag, so a call from the main thread could find the flag set
+// by a call from another thread and return as if a page were on its way,
+// while the other call was itself waiting on the main thread. That is the
+// shape of every freeze the browser has had, and no ordering of a flag can
+// remove it; one maker can.
+func (b *browserWindow) ensureView() bool {
 	b.mu.Lock()
 	if b.view != nil {
 		b.mu.Unlock()
-		return
+		return true
 	}
-	if b.making {
+	if b.making != nil {
+		// Someone is already making it: wait for that one rather than
+		// starting a second.
+		done := b.making
 		b.mu.Unlock()
-		return
+		<-done
+		b.mu.Lock()
+		ok := b.view != nil
+		b.mu.Unlock()
+		return ok
 	}
-	b.making = true
+	done := make(chan struct{})
+	b.making = done
 	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		b.making = false
-		b.mu.Unlock()
-	}()
-	// The browser does the app's reading, so its page must keep running while
-	// the window is hidden: without this the web view slows a hidden page's
-	// timers to once a second and may suspend it, which would stall a download
-	// the person put the browser away during.
-	view, err := b.win.NewWebView(mygo.WebViewOptions{
-		BackgroundColor: groundHex,
-		Page:            mygo.PageOptions{BackgroundThrottling: mygo.ThrottlingOff},
-	})
+
+	view, err := b.makeView()
+
+	b.mu.Lock()
+	b.view = view
+	b.err = err
+	b.making = nil
+	notify := b.onShow
+	b.mu.Unlock()
+	close(done)
+
 	if err != nil {
-		// Nothing here can show a page, and the app still reads the sites that
-		// answer plain HTTP. The window says why rather than drawing a blank
-		// sheet: a page that silently never existed left the person with a
-		// white window and nothing to do about it.
-		b.mu.Lock()
-		b.err = err
-		notify := b.onShow
-		b.mu.Unlock()
+		// Nothing here can show a page, and the app still reads the sites
+		// that answer plain HTTP. The window says why rather than drawing a
+		// blank sheet: a page that silently never existed left the person
+		// with a white window and nothing to do about it.
 		log.Printf("browser window: cannot make the page: %v", err)
 		if notify != nil {
 			notify()
 		}
-		return
+		return false
 	}
-	b.mu.Lock()
-	b.view = view
-	b.err = nil
-	b.mu.Unlock()
-	b.panel.attach(b, view)
+	if view != nil {
+		b.panel.attach(b, view)
+	}
+	return view != nil
 }
+
+// makeView asks the engine for the page. It is the one call that needs the
+// native window, and it is kept apart from the bookkeeping around it so the
+// bookkeeping can be checked without one.
+func (b *browserWindow) makeView() (*mygo.WebView, error) {
+	if b.win == nil {
+		// No native window to put a page in, as in a test.
+		return nil, errNoBrowserWindow
+	}
+	// The browser does the app's reading, so its page must keep running while
+	// the window is hidden: without this the web view slows a hidden page's
+	// timers to once a second and may suspend it, which would stall a download
+	// the person put the browser away during.
+	return b.win.NewWebView(mygo.WebViewOptions{
+		BackgroundColor: groundHex,
+		Page:            mygo.PageOptions{BackgroundThrottling: mygo.ThrottlingOff},
+	})
+}
+
+// errNoBrowserWindow is why a window with no native window has no page.
+var errNoBrowserWindow = errors.New("浏览器窗口没有创建")
 
 // PageError is why the window has no page, or nil when it has one.
 func (b *browserWindow) PageError() error {

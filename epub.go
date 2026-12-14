@@ -177,13 +177,14 @@ func coverFileName(settings ExportSettings) string {
 	return "cover." + ext
 }
 
-// ExportFileName is the name the save dialog proposes.
-func ExportFileName(title string, exported, total int) string {
+// ExportFileName is the name the save dialog proposes, in the format's own
+// extension.
+func ExportFileName(title string, exported, total int, format ExportFormat) string {
 	name := safeFileName(title, "Just Novel")
 	if exported >= total {
-		return name + ".epub"
+		return name + "." + format.Ext()
 	}
-	return fmt.Sprintf("%s-partial-%d-of-%d.epub", name, exported, total)
+	return fmt.Sprintf("%s-partial-%d-of-%d.%s", name, exported, total, format.Ext())
 }
 
 // coverTypeFor names the media type and extension of a cover image.

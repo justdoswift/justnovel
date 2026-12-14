@@ -582,7 +582,7 @@ func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
 								FontSize(11).TextColor(accentText).FontFeatures("tnum")
 							ui.Text(c, "继续").FontSize(11).TextColor(accentText)
 						} else {
-							ui.Text(c, completeLabelFor(record.Downloaded, record.TotalChapters)).
+							ui.Text(c, completeLabelFor(record.Downloaded, record.TotalChapters, record.Format)).
 								FontSize(11).TextColor(textFaint).FontFeatures("tnum")
 						}
 						ui.Text(c, record.UpdatedAt.Format("01-02")).
@@ -1344,8 +1344,9 @@ func (a *app) railDetail() string {
 	}
 	detail := firstLine(s.statusDetail())
 	detail = strings.TrimPrefix(detail, railTitle(s.phase))
-	detail = strings.TrimPrefix(detail, "EPUB 已导出：")
-	detail = strings.TrimPrefix(detail, "EPUB 已导出:")
+	for _, prefix := range []string{"EPUB 已导出：", "EPUB 已导出:", "TXT 已导出：", "TXT 已导出:"} {
+		detail = strings.TrimPrefix(detail, prefix)
+	}
 	return strings.TrimLeft(detail, "，。:： ")
 }
 
@@ -1563,10 +1564,25 @@ func firstRune(title string) string {
 func (a *app) exportDialog(c *ui.Context) {
 	a.sheet(c, &a.showExport, func() {
 		ui.Column(c).Width(520).Gap(18).Children(func() {
-			sheetTitle(c, "导出设置", "作者、首页说明和封面会写进 EPUB 的首页。")
+			if a.exportFormat == "" {
+				a.exportFormat = ParseExportFormat(string(a.draft.Format)).Name()
+			}
+			isTXT := a.exportFormat == FormatTXT.Name()
+			note := "作者、首页说明和封面会写进 EPUB 的首页。"
+			if isTXT {
+				note = "TXT 是一个纯文本文件：书名、作者在前，之后一章一章排下去。"
+			}
+			sheetTitle(c, "导出设置", note)
 
 			ui.Row(c).Gap(20).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).Grow(1).Gap(12).Children(func() {
+					ui.Column(c).Gap(5).Children(func() {
+						fieldLabel(c, "格式")
+						formats := []string{FormatEPUB.Name(), FormatTXT.Name()}
+						ui.Select(c, &a.exportFormat, formats).FontSize(13).Height(30).Radius(6).
+							Background(contentBg).Border(1, separatorStrong)
+					})
+
 					ui.Column(c).Gap(5).Children(func() {
 						fieldLabel(c, "作者")
 						ui.TextInput(c, &a.draft.Author).Placeholder("作者").PlaceholderColor(textSoft).
@@ -1574,64 +1590,166 @@ func (a *app) exportDialog(c *ui.Context) {
 							Background(contentBg).Border(1, separatorStrong)
 					})
 
-					ui.Column(c).Gap(5).Children(func() {
-						fieldLabel(c, "正文字体")
-						fonts := make([]string, len(FontPresets))
-						for i, preset := range FontPresets {
-							fonts[i] = preset.DisplayName()
-						}
-						if a.exportFont == "" {
-							a.exportFont = a.draft.BodyFont.DisplayName()
-						}
-						// The same field treatment as the text inputs: a
-						// bordered surface, not a borderless gray slab.
-						ui.Select(c, &a.exportFont, fonts).FontSize(13).Height(30).Radius(6).
-							Background(contentBg).Border(1, separatorStrong)
-					})
+					// What follows describes the EPUB's title page: a text
+					// file has no font to set and no cover to draw.
+					if !isTXT {
+						ui.Column(c).Gap(5).Children(func() {
+							fieldLabel(c, "正文字体")
+							fonts := make([]string, len(FontPresets))
+							for i, preset := range FontPresets {
+								fonts[i] = preset.DisplayName()
+							}
+							if a.exportFont == "" {
+								a.exportFont = a.draft.BodyFont.DisplayName()
+							}
+							// The same field treatment as the text inputs: a
+							// bordered surface, not a borderless gray slab.
+							ui.Select(c, &a.exportFont, fonts).FontSize(13).Height(30).Radius(6).
+								Background(contentBg).Border(1, separatorStrong)
+						})
 
-					ui.Column(c).Gap(5).Children(func() {
-						fieldLabel(c, "首页说明")
-						ui.TextInput(c, &a.draft.FrontText).Placeholder(defaultFrontPageBodyText).
-							PlaceholderColor(textSoft).
-							Multiline(true).MinHeight(72).FontSize(13).Padding(8, 9).
-							Radius(6).Background(contentBg).Border(1, separatorStrong)
-						ui.Checkbox(c, &a.draft.ShowSource, "首页显示来源链接").FontSize(12)
-					})
+						ui.Column(c).Gap(5).Children(func() {
+							fieldLabel(c, "首页说明")
+							ui.TextInput(c, &a.draft.FrontText).Placeholder(defaultFrontPageBodyText).
+								PlaceholderColor(textSoft).
+								Multiline(true).MinHeight(72).FontSize(13).Padding(8, 9).
+								Radius(6).Background(contentBg).Border(1, separatorStrong)
+						})
+					}
+
+					ui.Checkbox(c, &a.draft.ShowSource, "在开头写明来源链接").FontSize(12)
 				})
 
-				ui.Column(c).Width(120).Gap(8).Children(func() {
-					fieldLabel(c, "封面")
-					if a.coverPreview != nil {
-						ui.Image(c, a.coverPreview).Size(120, 160).Radius(6).Border(1, separator)
-					} else {
-						typeCover(c, a.draft.Title, 120, 160, 44, separatorStrong, "未选择封面")
-					}
-					label := "选择封面"
-					if len(a.draft.CoverImage) > 0 {
-						label = "更换封面"
-					}
-					ui.Button(c, label).FontSize(11).Height(26).OnClick(a.importCover)
-					if len(a.draft.CoverImage) > 0 {
-						remove := ui.Button(c, "移除封面").FontSize(11).Height(26).
-							Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
-						if remove.Hovered() {
-							remove.Background(fill)
+				if !isTXT {
+					ui.Column(c).Width(120).Gap(8).Children(func() {
+						fieldLabel(c, "封面")
+						if a.coverPreview != nil {
+							ui.Image(c, a.coverPreview).Size(120, 160).Radius(6).Border(1, separator)
+						} else {
+							typeCover(c, a.draft.Title, 120, 160, 44, separatorStrong, "未选择封面")
 						}
-						remove.Transition(hoverTransition)
-						remove.OnClick(a.removeCover)
-					}
-				})
+						label := "选择封面"
+						if len(a.draft.CoverImage) > 0 {
+							label = "更换封面"
+						}
+						ui.Button(c, label).FontSize(11).Height(26).OnClick(a.importCover)
+						if len(a.draft.CoverImage) > 0 {
+							remove := ui.Button(c, "移除封面").FontSize(11).Height(26).
+								Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
+							if remove.Hovered() {
+								remove.Background(fill)
+							}
+							remove.Transition(hoverTransition)
+							remove.OnClick(a.removeCover)
+						}
+					})
+				}
 			})
+
+			ui.Divider(c).Background(separator)
+
+			a.exportChapterPicker(c)
 
 			ui.Divider(c).Background(separator)
 
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				ui.Button(c, "取消").FontSize(12).Height(28).Padding(0, 12).
 					OnClick(func() { a.showExport = false })
-				ui.PrimaryButton(c, "导出 EPUB").FontSize(12).Height(28).Padding(0, 12).Radius(14).
+				ui.PrimaryButton(c, "导出 "+a.exportFormat).FontSize(12).Height(28).Padding(0, 12).Radius(14).
 					OnClick(a.confirmExport)
 			})
 		})
+	})
+}
+
+// exportChapterPicker is the list of chapters the export will contain.
+//
+// A book read from a site carries what the site put in its catalog as well as
+// the story: a notice that a new book is out, a chapter of another work. This
+// is where those are left out, by unchecking them, without deleting anything
+// that was downloaded.
+func (a *app) exportChapterPicker(c *ui.Context) {
+	chapters := a.session.Chapters()
+	if len(chapters) == 0 {
+		return
+	}
+	if a.exportPick == nil {
+		a.exportPick = map[int]bool{}
+		for _, chapter := range chapters {
+			a.exportPick[chapter.Order] = true
+		}
+		for _, order := range a.draft.Excluded {
+			a.exportPick[order] = false
+		}
+	}
+
+	selected := 0
+	for _, chapter := range chapters {
+		if a.exportPick[chapter.Order] {
+			selected++
+		}
+	}
+
+	ui.Column(c).Gap(8).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			fieldLabel(c, "章节")
+			ui.Textf(c, "%d / %d 章", selected, len(chapters)).FontSize(11).
+				TextColor(textFaint).FontFeatures("tnum").Padding(0, 8)
+			ui.Spacer(c)
+			all := selected == len(chapters)
+			label := "全不选"
+			if all {
+				label = "全不选"
+			} else {
+				label = "全选"
+			}
+			button := ui.Button(c, label).FontSize(11).Height(24).Padding(0, 8).
+				Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
+			if button.Hovered() {
+				button.Background(fill)
+			}
+			button.Transition(hoverTransition)
+			button.OnClick(func() {
+				for _, chapter := range chapters {
+					a.exportPick[chapter.Order] = !all
+				}
+			})
+		})
+
+		height := float32(min(len(chapters), 6) * 28)
+		ui.List(c, &a.exportList, len(chapters), func(i int) {
+			chapter := chapters[i]
+			on := a.exportPick[chapter.Order]
+			row := ui.Row(c).Height(28).Padding(0, 4).Gap(10).AlignItems(ui.Center).
+				Focusable().Role(ui.RoleCheckBox).Label(chapter.Title).
+				Cursor(ui.CursorPointer).Checked(on)
+			if row.Hovered() {
+				row.Background(fill)
+			}
+			row.Transition(hoverTransition)
+			row.Children(func() {
+				box := ui.Box(c).Size(14, 14).Shrink(0).Radius(3).Border(1, separatorStrong)
+				if on {
+					box.Background(accent).Border(1, accent)
+					box.Children(func() {
+						ui.Icon(c, iconCheck).Size(10, 10).TextColor(accentInk)
+					})
+				}
+				titleColor := textMain
+				if !on {
+					titleColor = textFaint
+				}
+				ui.Text(c, chapter.Title).FontSize(12).TextColor(titleColor).
+					Grow(1).MaxLines(1).Tooltip(chapter.Title)
+			})
+			toggle := func() {
+				a.exportPick[chapter.Order] = !a.exportPick[chapter.Order]
+			}
+			row.OnClick(toggle)
+			row.OnShortcut(0, ui.KeyEnter, toggle)
+			row.OnShortcut(0, ui.KeySpace, toggle)
+		}).Height(height).Shrink(0).Padding(2).Radius(8).
+			Background(contentBg).Border(1, separator)
 	})
 }
 
@@ -1731,7 +1849,7 @@ func (a *app) historyDialog(c *ui.Context) {
 							if namesAuthor(summary.Author) {
 								ui.Text(c, summary.Author).FontSize(12).TextColor(textSoft).MaxLines(2)
 							}
-							ui.Textf(c, "%s · %s", completeLabelFor(summary.Downloaded, summary.TotalChapters),
+							ui.Textf(c, "%s · %s", completeLabelFor(summary.Downloaded, summary.TotalChapters, summary.Format),
 								hostOf(summary.SourceURL)).FontSize(11).TextColor(textSoft).MaxLines(1)
 						})
 					})
@@ -1776,18 +1894,23 @@ func (a *app) historyDialog(c *ui.Context) {
 
 				ui.Spacer(c)
 				_, ok := a.selectedSummary()
-				ui.PrimaryButton(c, "导出 EPUB").FontSize(12).Height(28).Padding(0, 12).Radius(14).
+				// The record exports in the format it was saved with, so the
+				// button names the act rather than one file type.
+				ui.PrimaryButton(c, "再导出").FontSize(12).Height(28).Padding(0, 12).Radius(14).
 					Disabled(!ok).OnClick(a.exportHistory)
 			})
 		})
 	})
 }
 
-func completeLabelFor(downloaded, total int) string {
+// completeLabelFor says how much of a book a record holds, and which file it
+// becomes: a book exported as text says TXT, not EPUB.
+func completeLabelFor(downloaded, total int, format ExportFormat) string {
+	name := ParseExportFormat(string(format)).Name()
 	if total > 0 && downloaded >= total {
-		return "完整 EPUB"
+		return "完整 " + name
 	}
-	return "部分 EPUB"
+	return "部分 " + name
 }
 
 func historyMessageFor(downloaded, total int) string {
@@ -1795,9 +1918,9 @@ func historyMessageFor(downloaded, total int) string {
 	case downloaded == 0:
 		return "这条记录还没有保存任何章节内容，因此暂时不能导出文件。"
 	case total > 0 && downloaded < total:
-		return "此记录保存了当时已下载的内容，导出时只包含这些章节。"
+		return "打开后可以接着下载、挑章节或导出，导出只包含已下载的章节。"
 	}
-	return "此记录保存了完整下载内容，你可以直接再次导出文件。"
+	return "打开后可以挑章节或再次导出，也可以在原位置重新读一遍。"
 }
 
 func detailRow(c *ui.Context, title, value string) {

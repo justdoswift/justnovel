@@ -763,7 +763,7 @@ func (s *Session) resumeDownload() {
 // The site is adopted first, because a resumed run has to read the site the
 // book came from rather than whichever one the window happens to show.
 func (s *Session) ResumeRecord(record HistoryRecord) {
-	if s == nil || len(record.Catalog) == 0 {
+	if s == nil {
 		return
 	}
 	s.mu.Lock()
@@ -777,18 +777,40 @@ func (s *Session) ResumeRecord(record HistoryRecord) {
 	// and the book that follows belongs to that site.
 	s.adoptLocked(SourceFor(record.Source))
 
-	catalog := record.Settings
+	kept := slices.Clone(record.Chapters)
+	// A record is opened as it was left: the catalog it read, the chapters it
+	// kept, and where it had got to. A record from before the catalog was
+	// kept still has its chapters, so the catalog is rebuilt from them and
+	// the book opens read-only rather than not at all.
+	refs := slices.Clone(record.Catalog)
+	if len(refs) == 0 {
+		for _, chapter := range kept {
+			refs = append(refs, ChapterRef{Title: chapter.Title, Order: chapter.Order})
+		}
+	}
+	settings := record.Settings
+	if settings.Title == "" {
+		settings.Title = record.Title
+	}
+	if settings.Author == "" {
+		settings.Author = record.Author
+	}
+	if settings.SourceURL == "" {
+		settings.SourceURL = record.SourceURL
+	}
 	book := BookCatalog{
-		Title:         catalog.Title,
-		Author:        catalog.Author,
-		SourceURL:     catalog.SourceURL,
-		Chapters:      slices.Clone(record.Catalog),
-		BodyFont:      catalog.BodyFont,
-		FrontPageText: catalog.FrontText,
-		ShowSource:    catalog.ShowSource,
-		CoverImage:    catalog.CoverImage,
-		CoverType:     catalog.CoverType,
-		CoverExt:      catalog.CoverExt,
+		Title:         settings.Title,
+		Author:        settings.Author,
+		SourceURL:     settings.SourceURL,
+		Chapters:      refs,
+		BodyFont:      settings.BodyFont,
+		FrontPageText: settings.FrontText,
+		ShowSource:    settings.ShowSource,
+		CoverImage:    settings.CoverImage,
+		CoverType:     settings.CoverType,
+		CoverExt:      settings.CoverExt,
+		Format:        settings.Format,
+		Excluded:      slices.Clone(settings.Excluded),
 	}
 	if book.BodyFont == "" {
 		book.BodyFont = FontSystem
@@ -796,7 +818,6 @@ func (s *Session) ResumeRecord(record HistoryRecord) {
 	if book.FrontPageText == "" {
 		book.FrontPageText = defaultFrontPageBodyText
 	}
-	kept := slices.Clone(record.Chapters)
 	next := record.ReadChapters
 	if next > len(book.Chapters) {
 		next = len(book.Chapters)
@@ -809,6 +830,9 @@ func (s *Session) ResumeRecord(record HistoryRecord) {
 	s.chapters = kept
 	s.next = next
 	s.recordID = record.ID
+	if record.ExportName != "" {
+		s.lastSaved = record.ExportName
+	}
 	s.progress = &Progress{
 		Completed: len(kept), Total: len(book.Chapters),
 		CurrentTitle: nextTitle(book, next), CurrentIndex: nextOrder(book, next),
@@ -821,16 +845,45 @@ func (s *Session) ResumeRecord(record HistoryRecord) {
 	for _, chapter := range kept {
 		s.logChapterLocked(chapter.Order, chapter.Title, TransportSession, 0)
 	}
-	s.logfLocked(LogInfo, "继续下载", fmt.Sprintf("从第 %d 章接着读，保留 %d 章", next+1, len(kept)))
-	s.setPhaseLocked(PhasePaused,
-		fmt.Sprintf("接着下载：已保留 %d / %d 章。", len(kept), len(book.Chapters)), "")
-	if next >= len(book.Chapters) {
-		s.setPhaseLocked(PhaseCatalogReady,
-			fmt.Sprintf("目录已就绪，共 %d 章，已下载 %d 章。", len(book.Chapters), len(kept)), "")
-		s.invalidate()
-		return
+
+	// Opening a record is looking at it, not restarting it: the book comes
+	// back exactly as it was left, paused, with the way to carry it on in the
+	// footer. A run that restarted by itself here would read the site again
+	// the moment someone opened the history to look.
+	left := next < len(book.Chapters)
+	switch {
+	case left && record.Unfinished:
+		s.logfLocked(LogInfo, "打开记录", fmt.Sprintf("读到第 %d 章，保留 %d 章", next+1, len(kept)))
+		s.setPhaseLocked(PhasePaused,
+			fmt.Sprintf("已保留 %d / %d 章，可以接着下载。", len(kept), len(book.Chapters)), "")
+	case left:
+		// Every chapter was read but some were not kept: the run ended with a
+		// hole, and opening it puts the cursor back where the gap is.
+		s.next = firstMissingOrder(book, kept)
+		s.logfLocked(LogInfo, "打开记录", fmt.Sprintf("保留 %d / %d 章", len(kept), len(book.Chapters)))
+		s.setPhaseLocked(PhaseFailed,
+			fmt.Sprintf("有 %d 章没有下载下来。", len(book.Chapters)-len(kept)), "")
+	default:
+		s.logfLocked(LogInfo, "打开记录", fmt.Sprintf("共 %d 章", len(book.Chapters)))
+		s.setPhaseLocked(PhaseFinished,
+			fmt.Sprintf("%s 已导出：%s", ParseExportFormat(string(book.Format)).Name(), record.ExportName), "")
 	}
-	s.launchDownloadLocked()
+	s.invalidate()
+}
+
+// firstMissingOrder returns the catalog index of the first chapter the run
+// never kept, or the end of the catalog when nothing is missing.
+func firstMissingOrder(book BookCatalog, kept []Chapter) int {
+	have := make(map[int]bool, len(kept))
+	for _, chapter := range kept {
+		have[chapter.Order] = true
+	}
+	for i, ref := range book.Chapters {
+		if !have[ref.Order] {
+			return i
+		}
+	}
+	return len(book.Chapters)
 }
 
 // skipChapter drops the chapter that failed and continues.

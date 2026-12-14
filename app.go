@@ -37,6 +37,12 @@ type app struct {
 	showExport   bool
 	draft        ExportSettings
 	exportFont   string
+	exportFormat string
+	// exportPick is the export sheet's chapter choice, by catalog order. It
+	// is built when the sheet opens and written back to the book when the
+	// export is confirmed.
+	exportPick   map[int]bool
+	exportList   ui.ListState
 	coverPreview ui.ImageSource
 
 	// The catalog's cover, decoded once per book for the toolbar.
@@ -91,6 +97,9 @@ func (a *app) openExportDialog() {
 		a.draft.FrontText = defaultFrontPageBodyText
 	}
 	a.exportFont = a.draft.BodyFont.DisplayName()
+	a.exportFormat = ParseExportFormat(string(a.draft.Format)).Name()
+	a.exportPick = nil
+	a.exportList = ui.ListState{}
 	a.showExport = true
 	a.refreshCoverPreview()
 }
@@ -144,6 +153,20 @@ func (a *app) confirmExport() {
 	if a.draft.BodyFont == "" {
 		a.draft.BodyFont = FontSystem
 	}
+	a.draft.Format = FormatEPUB
+	if a.exportFormat == FormatTXT.Name() {
+		a.draft.Format = FormatTXT
+	}
+	// The chapters left unchecked are the book's own: the choice is kept with
+	// it, so the next export of the same book leaves them out again.
+	excluded := []int{}
+	for order, on := range a.exportPick {
+		if !on {
+			excluded = append(excluded, order)
+		}
+	}
+	slices.Sort(excluded)
+	a.draft.Excluded = excluded
 
 	catalog := *a.session.Catalog()
 	catalog.ApplySettings(a.draft)
@@ -203,16 +226,19 @@ func (a *app) openHistoryRecord(id string) {
 	a.openHistory()
 }
 
-// openRecent is what a row of the shelf does: a record the run did not finish
-// is carried on from where it stopped, and any other opens in the history,
-// where it can be exported again.
+// openRecent is what a row of the shelf does: the record opens as the book it
+// saved, at the point it reached, with its own log, its chapters and its
+// export. A record the run did not finish opens paused, and the footer offers
+// to carry it on.
 func (a *app) openRecent(record HistorySummary) {
-	if !record.CanResume() {
+	saved, ok := a.history.Get(record.ID)
+	if !ok {
 		a.openHistoryRecord(record.ID)
 		return
 	}
-	saved, ok := a.history.Get(record.ID)
-	if !ok || len(saved.Catalog) == 0 {
+	if a.session.Busy() {
+		// A run in flight owns the window; opening another book over it
+		// would throw away what it is reading.
 		a.openHistoryRecord(record.ID)
 		return
 	}
