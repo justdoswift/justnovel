@@ -9,6 +9,8 @@
 <meta property="og:title" content="Just Novel — 三千章的连载，装订成一册书">
 <meta property="og:description" content="粘贴目录页地址，整本读下来，导出带目录和封面的 EPUB。断点续传，限流自己等。">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://justdoswift.github.io/justnovel/assets/icon.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/icon.png">
 <link rel="apple-touch-icon" href="assets/icon.png">
 <style>
@@ -53,7 +55,7 @@
     overflow-x: hidden;
   }
 
-  img { max-width: 100%; display: block; }
+  img { max-width: 100%; height: auto; display: block; }
 
   a { color: inherit; }
 
@@ -61,6 +63,14 @@
     width: min(var(--wrap), 100% - var(--gutter) * 2);
     margin-inline: auto;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  ::selection { background: rgba(194, 65, 42, 0.18); }
 
   .kicker {
     margin: 0;
@@ -240,7 +250,7 @@
   .book {
     position: relative;
     text-align: left;
-    width: min(340px, 66vw);
+    width: min(376px, 70vw);
     margin: clamp(28px, 4vh, 44px) auto 0;
     isolation: isolate;
   }
@@ -399,7 +409,7 @@
 
   /* ── 通用区块 ───────────────────────────────────────── */
 
-  section { padding: clamp(52px, 6.4vw, 100px) 0; }
+  section { padding: clamp(44px, 5.4vw, 84px) 0; }
 
   .section-head { max-width: 44em; }
 
@@ -494,16 +504,29 @@
   }
 
   .shot {
-    max-width: 980px;
+    max-width: 900px;
     margin: clamp(32px, 4vw, 52px) auto 0;
     border-radius: 16px;
     overflow: hidden;
     border: 1px solid var(--line);
     background: var(--paper-lift);
-    box-shadow: 0 30px 60px -40px rgba(60, 40, 24, 0.5);
+    box-shadow:
+      0 1px 2px rgba(60, 40, 24, 0.08),
+      0 18px 40px -26px rgba(60, 40, 24, 0.38),
+      0 48px 80px -56px rgba(60, 40, 24, 0.34);
   }
 
   .shot img { width: 100%; }
+
+  .shot.shelf { max-width: 820px; }
+
+  /* 书架截图在手机上读不了，换成同一组记录的文字行。 */
+  .records { display: none; }
+
+  @media (max-width: 620px) {
+    .shot.shelf { display: none; }
+    .records { display: block; }
+  }
 
   .caption {
     margin: 12px 0 0;
@@ -554,8 +577,14 @@
   .records .done { font-size: 12px; color: var(--faint); }
 
   @media (max-width: 560px) {
-    .records li { grid-template-columns: 1fr auto; gap: 6px 12px; }
-    .records .when { grid-column: 2; }
+    .records li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 10px;
+    }
+    .records .title { flex: 1 1 100%; }
+    .records .when { margin-left: auto; }
   }
 
   /* ── 限流与重试（可点） ─────────────────────────────── */
@@ -841,8 +870,8 @@
 
       <div class="shot">
         <picture>
-          <source media="(max-width: 620px)" srcset="assets/app-metric.png" width="920" height="280">
-          <img src="assets/app-downloading.png" alt="Just Novel 下载中的界面：左边数到第 47 章共 120 章，右边 39.17%，下面是逐章的时间、章节和耗时。" loading="lazy" width="1280" height="820">
+          <source media="(max-width: 620px)" srcset="assets/app-metric.png" width="710" height="230">
+          <img src="assets/app-window.png" alt="Just Novel 下载中的窗口：左边数到第 47 章共 120 章，右边 39.17%，下面是逐章的时间、章节和耗时。" width="1000" height="700">
         </picture>
       </div>
       <p class="caption">下载中的窗口（截图里是另一本书的示例）：一个大数字说明读到第几章，下面一行一章，带耗时。</p>
@@ -858,27 +887,17 @@
         <p>三千章要跑很久，中间总要合上电脑。进度写在磁盘上，下次打开点那条记录就从断处接着读，不用从头再来。</p>
       </div>
 
+      <div class="shot shelf">
+        <img src="assets/app-shelf.png" alt="Just Novel 的书架：四条记录，最下面那条「修真四万年」写着 2013 / 3529 和「继续」，上面三条是完整 EPUB。" width="1000" height="470">
+      </div>
+
       <ul class="records">
-        <li>
-          <span class="title">修真四万年（《星域四万年》）</span>
-          <span class="num">2013 / 3529</span>
-          <span class="go">继续</span>
-          <span class="when">12-11</span>
-        </li>
-        <li>
-          <span class="title">我的功法无限提升</span>
-          <span class="done">完整 EPUB</span>
-          <span></span>
-          <span class="when">12-08</span>
-        </li>
-        <li>
-          <span class="title">神农道君</span>
-          <span class="done">完整 EPUB</span>
-          <span></span>
-          <span class="when">12-08</span>
-        </li>
+        <li><span class="title">仙人消失之后</span><span class="done">完整 EPUB</span><span></span><span class="when">12-14</span></li>
+        <li><span class="title">神农道君</span><span class="done">完整 EPUB</span><span></span><span class="when">12-14</span></li>
+        <li><span class="title">我的功法无限提升</span><span class="done">完整 EPUB</span><span></span><span class="when">12-14</span></li>
+        <li><span class="title">修真四万年（《星域四万年》）</span><span class="num">2013 / 3529</span><span class="go">继续</span><span class="when">12-14</span></li>
       </ul>
-      <p class="caption">书架上的记录：没读完的那条写着读到第几章，点「继续」接着下。</p>
+      <p class="caption">书架：没读完的那条写着读到第几章，点「继续」接着下。</p>
     </div>
   </section>
 
