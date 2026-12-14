@@ -125,6 +125,24 @@ var Sources = []Source{
 		SearchURL:         sto9SearchURL,
 		ParseSearch:       parseSto9Search,
 	},
+	{
+		Kind:             SourceBiqugeWiki,
+		Name:             "笔趣阁 biquge.wiki",
+		Placeholder:      "粘贴书籍页地址",
+		Example:          "https://www.biquge.wiki/book/200243/",
+		IdleDetail:       "粘贴 biquge.wiki 的书籍页或阅读页，回车打开目录；站内搜索请用浏览器窗口。",
+		InvalidText:      "请输入 biquge.wiki 的书籍页或阅读页链接。",
+		SessionTitle:     "biquge.wiki 会话",
+		HomeURL:          "https://www.biquge.wiki/",
+		CookieDomains:    []string{"biquge.wiki"},
+		NavHosts:         []string{"biquge.wiki"},
+		RateLimitCodes:   map[int]bool{429: true, 503: true},
+		RateLimitDelay:   5 * time.Second,
+		MaxRateLimitWait: 10,
+		ChapterDelayMin:  500 * time.Millisecond,
+		ChapterDelayMax:  1200 * time.Millisecond,
+		NormalizeCatalog: biqugeWikiCatalogURL,
+	},
 }
 
 // SourceFor returns the source of a kind.
@@ -273,6 +291,23 @@ func sto9CatalogURL(u *url.URL) *url.URL {
 	return catalog
 }
 
+// biqugeWikiCatalogURL turns a book page, a reader page or a bare book
+// number into the book page the app reads the catalog of.
+func biqugeWikiCatalogURL(u *url.URL) *url.URL {
+	if !strings.Contains(strings.ToLower(u.Host), "biquge.wiki") {
+		return nil
+	}
+	bookID, _ := biqugeWikiBookID(u)
+	if bookID == "" {
+		return nil
+	}
+	catalog, err := url.Parse("https://www.biquge.wiki/book/" + bookID + "/")
+	if err != nil {
+		return nil
+	}
+	return catalog
+}
+
 func allDigits(s string) bool {
 	if s == "" {
 		return false
@@ -307,6 +342,8 @@ func AdapterFor(kind SourceKind) Adapter {
 		return piaotianAdapter{}
 	case SourceSto9:
 		return sto9Adapter{}
+	case SourceBiqugeWiki:
+		return biqugeWikiAdapter{}
 	default:
 		return shuba69Adapter{}
 	}

@@ -423,6 +423,11 @@ func (s *Session) fetchCover(ctx context.Context, source Source, panel Panel, ca
 		return
 	}
 	cover := AdapterFor(source.Kind).CoverURL(base)
+	if cover == nil && catalog.CoverSource != "" {
+		// A site that names the cover in the page itself: the address is
+		// kept with the catalog, because the book's URL does not carry it.
+		cover, _ = url.Parse(catalog.CoverSource)
+	}
 	if cover == nil {
 		return
 	}

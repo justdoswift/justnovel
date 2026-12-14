@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// The site keeps its catalog and its prose behind a JSON API. The app lays
+// those answers out as HTML, so this walks the whole way: the token the API
+// checks, the catalog page built from the book's name and its chapter list,
+// and one chapter's prose.
+func TestBiqugeWikiReadsItsAPIAcrossTheWholeBook(t *testing.T) {
+	server := newBiqugeWikiTestServer(t)
+	oldHost, oldBooks := apibiHost, apibiBooks
+	apibiHost, apibiBooks = server.URL, server.URL
+	t.Cleanup(func() { apibiHost, apibiBooks = oldHost, oldBooks })
+
+	source := SourceFor(SourceBiqugeWiki)
+	crawler := NewCrawler(source, "JustNovel", "", nil, nil)
+
+	page := source.CatalogURL("https://www.biquge.wiki/book/200243/")
+	if page == nil {
+		t.Fatal("the book page was not recognized")
+	}
+	catalog, err := crawler.FetchCatalog(context.Background(), page.String(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if catalog.Title != "一本书" || catalog.Author != "某人" {
+		t.Errorf("title/author = %q / %q", catalog.Title, catalog.Author)
+	}
+	if len(catalog.Chapters) != 3 {
+		t.Fatalf("chapters = %d, want 3", len(catalog.Chapters))
+	}
+	if catalog.CoverSource != "https://pic.example/cover.jpg" {
+		t.Errorf("cover = %q", catalog.CoverSource)
+	}
+	// Each chapter link has to point back at the reader page, in order.
+	if got := catalog.Chapters[1]; got.Order != 2 || !strings.Contains(got.URL, "chapter=2") {
+		t.Errorf("second chapter = %+v", got)
+	}
+
+	chapter, _, err := crawler.FetchChapter(context.Background(), catalog.Chapters[1], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chapter.Title != "第2章 继续" {
+		t.Errorf("chapter title = %q", chapter.Title)
+	}
+	if chapter.PlainText != "第一段。\n\n第二段。\n\n第三段。" {
+		t.Errorf("chapter text = %q", chapter.PlainText)
+	}
+}
+
+// The reader page and the book page are both ways into the same catalog, and
+// a bare book number is a third.
+func TestBiqugeWikiCatalogAddresses(t *testing.T) {
+	source := SourceFor(SourceBiqugeWiki)
+	for _, raw := range []string{
+		"https://www.biquge.wiki/book/200243/",
+		"https://www.biquge.wiki/book/200243",
+		"https://www.biquge.wiki/reader?novelId=200243&chapter=7",
+		"biquge.wiki/book/200243/",
+	} {
+		got := source.CatalogURL(raw)
+		if got == nil || got.String() != "https://www.biquge.wiki/book/200243/" {
+			t.Errorf("CatalogURL(%q) = %v", raw, got)
+		}
+	}
+	if got := source.CatalogURL("https://www.biquge.wiki/search?q=剑来"); got != nil {
+		t.Errorf("a search page was taken for a book: %v", got)
+	}
+	if got := source.CatalogURL("https://www.69shuba.com/book/90028/"); got != nil {
+		t.Errorf("another site's book was accepted: %v", got)
+	}
+}
+
+// decodeTokenForTest undoes the token the way the site's server does, so a
+// test can check what the app actually asked for.
+func decodeTokenForTest(t *testing.T, token string) map[string]any {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString(token)
+	if err != nil {
+		t.Fatalf("token is not base64: %v", err)
+	}
+	block, err := aes.NewCipher([]byte(apibiKey[16:32]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]byte, len(raw))
+	cipher.NewCBCDecrypter(block, []byte(apibiKey[:16])).CryptBlocks(out, raw)
+	if len(out) == 0 {
+		t.Fatal("token decrypted to nothing")
+	}
+	padding := int(out[len(out)-1])
+	if padding == 0 || padding > len(out) {
+		t.Fatalf("token has no padding: %q", out)
+	}
+	var params map[string]any
+	if err := json.Unmarshal(out[:len(out)-padding], &params); err != nil {
+		t.Fatalf("token is not JSON: %v (%q)", err, out[:len(out)-padding])
+	}
+	return params
+}
+
+// newBiqugeWikiTestServer stands in for the site's API and its book page.
+func newBiqugeWikiTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/book/") {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write([]byte(`<html><head><meta property="og:image" content="https://pic.example/cover.jpg"></head></html>`))
+			return
+		}
+		token := r.URL.Query().Get("token")
+		if token == "" {
+			t.Errorf("%s was called without a token", r.URL.Path)
+			return
+		}
+		params := decodeTokenForTest(t, token)
+		switch r.URL.Path {
+		case "/api/book":
+			if params["id"] != float64(200243) {
+				t.Errorf("book asked for %v", params["id"])
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"id": "200243", "title": "一本书", "author": "某人", "full": "连载",
+			})
+		case "/api/booklist":
+			json.NewEncoder(w).Encode(map[string]any{
+				"list": []string{"第1章 开始", "第2章 继续", "第3章 结束"},
+			})
+		case "/api/chapter":
+			if params["chapterid"] != float64(2) {
+				t.Errorf("chapter asked for %v", params["chapterid"])
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"chapterid": 2, "chaptername": "第2章 继续", "title": "一本书",
+				"txt": "第一段。\n第二段。\n\n第三段。",
+			})
+		default:
+			t.Errorf("unexpected call %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// Pasting a biquge.wiki address into the one field is how a book is opened:
+// the app has to recognise the site, switch to it, and read the catalog from
+// the API without anyone choosing a source first.
+func TestOpeningABiqugeWikiAddressReadsItsCatalog(t *testing.T) {
+	server := newBiqugeWikiTestServer(t)
+	oldHost, oldBooks := apibiHost, apibiBooks
+	apibiHost, apibiBooks = server.URL, server.URL
+	t.Cleanup(func() { apibiHost, apibiBooks = oldHost, oldBooks })
+
+	page := &fakePage{}
+	a := testAppWithPanel(t, page)
+	*a.session.Input() = "https://www.biquge.wiki/book/200243/"
+	a.session.openSource()
+	// The window reads the catalog once the page it opened settles; here the
+	// page is a stand-in, and the catalog itself comes from the API.
+	page.finishLoad()
+	waitFor(t, func() bool {
+		phase := a.session.Phase()
+		return phase == PhaseCatalogReady || phase == PhaseFailed
+	})
+	if got := a.session.Phase(); got != PhaseCatalogReady {
+		t.Fatalf("phase = %v, want the catalog ready; last error: %v", got, a.session.LastErr())
+	}
+	if got := a.session.Source().Kind; got != SourceBiqugeWiki {
+		t.Errorf("source = %q, want the biquge.wiki source", got)
+	}
+	catalog := a.session.Catalog()
+	if catalog == nil || catalog.Title != "一本书" || len(catalog.Chapters) != 3 {
+		t.Fatalf("catalog = %+v", catalog)
+	}
+}

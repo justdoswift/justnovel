@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -950,4 +951,82 @@ func atoi(s string) int {
 		return 0
 	}
 	return n
+}
+
+// biqugeWikiAdapter reads the pages the app builds from biquge.wiki's API:
+// one catalog page with a link per chapter, and one chapter page whose prose
+// sits in #content.
+type biqugeWikiAdapter struct{}
+
+func (biqugeWikiAdapter) ParseCatalog(html string, base *url.URL) (BookCatalog, error) {
+	page := decodeEntities(html)
+	title := metaContent(page, "og:novel:book_name")
+	author := metaContent(page, "og:novel:author")
+	cover := metaContent(page, "og:image")
+
+	matches := allMatches(`<a[^>]+href=["']([^"']*reader\?novelId=\d+[^"']*)["'][^>]*>(.*?)</a>`, page)
+	seen := map[string]bool{}
+	var chapters []ChapterRef
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		href := trimParagraph(m[0])
+		name := trimParagraph(stripTags(m[1]))
+		if name == "" {
+			continue
+		}
+		resolved := resolveURL(base, href)
+		if resolved == "" || seen[resolved] {
+			continue
+		}
+		seen[resolved] = true
+		chapters = append(chapters, ChapterRef{Title: name, URL: resolved, Order: len(chapters) + 1})
+	}
+	if title == "" {
+		return BookCatalog{}, errors.New("书籍页里没有解析到书名。")
+	}
+	if len(chapters) == 0 {
+		return BookCatalog{}, errors.New("书籍页里没有找到章节，可能站点接口有变化。")
+	}
+	return BookCatalog{
+		Title:       title,
+		Author:      orUnknown(author),
+		SourceURL:   base.String(),
+		Chapters:    chapters,
+		CoverSource: cover,
+	}, nil
+}
+
+func (biqugeWikiAdapter) ParseChapter(html string, page *url.URL) (Chapter, error) {
+	doc := decodeEntities(html)
+	title := trimParagraph(stripTags(firstMatchOr(doc, `<h1[^>]*>(.*?)</h1>`)))
+	body := firstMatchOr(doc, `<div[^>]+id=["']content["'][^>]*>(.*?)</div>`)
+	paragraphs := paragraphsFrom(body)
+	if len(paragraphs) == 0 {
+		return Chapter{}, errors.New("章节页没有解析到正文。")
+	}
+	return chapterFrom(title, paragraphs), nil
+}
+
+func (biqugeWikiAdapter) SupplementURLs(*url.URL) []*url.URL { return nil }
+func (biqugeWikiAdapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
+
+// CoverURL names no address: this site's covers are hashed file names the
+// book's URL does not carry. The catalog page names the cover instead, and
+// the catalog keeps it.
+func (biqugeWikiAdapter) CoverURL(*url.URL) *url.URL { return nil }
+
+// metaContent reads one Open Graph value from a page's head.
+func metaContent(html, property string) string {
+	pattern := `<meta[^>]+property=["']` + regexp.QuoteMeta(property) + `["'][^>]+content=["']([^"']+)["']`
+	return trimParagraph(decodeEntities(firstMatchOr(html, pattern)))
+}
+
+// firstMatchOr returns the first capture of a pattern, or "".
+func firstMatchOr(html, pattern string) string {
+	if m, ok := firstMatch(pattern, html); ok {
+		return m
+	}
+	return ""
 }

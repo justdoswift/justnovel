@@ -355,6 +355,15 @@ func (c *Crawler) fetch(ctx context.Context, page string, isCatalog bool, onTran
 // request sends one HTTP request and returns the decoded page, the HTTP
 // status, and how long Retry-After asked to wait.
 func (c *Crawler) request(ctx context.Context, page string) (string, int, time.Duration, error) {
+	// biquge.wiki keeps its catalog and its prose behind a JSON API rather
+	// than in its pages; the API's answers are laid out as the HTML every
+	// other site already serves, so one parser reads them all.
+	if c.source.Kind == SourceBiqugeWiki {
+		if html, status, wait, handled, err := c.apibiRequest(ctx, page); handled {
+			return html, status, wait, err
+		}
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, page, nil)
 	if err != nil {
 		return "", 0, 0, DownloadError{"URL 无效：" + page}

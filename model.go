@@ -14,6 +14,9 @@ const (
 	SourceShuba69  SourceKind = "shuba69"
 	SourcePiaotian SourceKind = "piaotian"
 	SourceSto9     SourceKind = "sto9"
+	// SourceBiqugeWiki is biquge.wiki, whose chapters come from a JSON API
+	// rather than from the page itself.
+	SourceBiqugeWiki SourceKind = "biqugewiki"
 )
 
 // FontPreset chooses the body font of an exported book.
@@ -89,8 +92,11 @@ type BookCatalog struct {
 	FrontPageText string       `json:"frontPageText"`
 	ShowSource    bool         `json:"showSource"`
 	CoverImage    []byte       `json:"coverImage,omitempty"`
-	CoverType     string       `json:"coverType,omitempty"`
-	CoverExt      string       `json:"coverExt,omitempty"`
+	// CoverSource is the cover's address, for a site that names one the app
+	// cannot work out from the book's URL.
+	CoverSource string `json:"coverSource,omitempty"`
+	CoverType   string `json:"coverType,omitempty"`
+	CoverExt    string `json:"coverExt,omitempty"`
 	// Format is what this book is exported as; empty means EPUB.
 	Format ExportFormat `json:"format,omitempty"`
 	// Excluded lists the chapters left out of the export, by order.
