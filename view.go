@@ -117,6 +117,7 @@ var (
 	iconBack    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 4.8 8 10 13"/></svg>`))
 	iconHistory = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2.2 1.4"/></svg>`))
 	iconGlobe   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8"/><path d="M8 2.4c1.7 1.6 2.6 3.5 2.6 5.6S9.7 12 8 13.6C6.3 12 5.4 10.1 5.4 8S6.3 4 8 2.4z"/></svg>`))
+	iconChevron = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 6.4 8 10l3.6-3.6"/></svg>`))
 	iconMore    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.2" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.8" cy="8" r="1.2"/></svg>`))
 	iconPause   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="4.4" y="3.4" width="2.6" height="9.2" rx="0.8"/><rect x="9" y="3.4" width="2.6" height="9.2" rx="0.8"/></svg>`))
 	iconStop    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.4"/></svg>`))
@@ -488,6 +489,8 @@ func (a *app) shelfScreen(c *ui.Context) {
 
 		ui.Box(c).Height(24).Shrink(0)
 		a.startField(c, true)
+		ui.Box(c).Height(10).Shrink(0)
+		a.sourcePicker(c)
 
 		// A run's failure belongs to the screen of that run: the shelf offers
 		// the next book, and a red line about a download it does not show
@@ -547,6 +550,43 @@ func (a *app) startPlaceholder() string {
 		return "粘贴目录页地址，或输入书名"
 	}
 	return "粘贴目录页地址，或输入书名"
+}
+
+// sourcePicker names the site the field searches on, and switches it. It sits
+// under the field because it answers a question about the field: the same
+// title means different books on different sites.
+//
+// A site without a search of its own is marked, so choosing it and finding
+// that typing a title does nothing is not a surprise.
+func (a *app) sourcePicker(c *ui.Context) {
+	current := a.session.Source()
+	ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
+		ui.Text(c, "搜索源").FontSize(11).TextColor(textFaint)
+		b := ui.Button(c, current.MenuName()).FontSize(11).Height(22).Padding(0, 6).Radius(11).
+			Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft).
+			Tooltip("换一个站点搜索")
+		if b.Hovered() {
+			b.Background(fill)
+		}
+		b.Transition(hoverTransition)
+		// A caret says the name opens a menu; without it the line reads as
+		// a statement of fact rather than a control.
+		b.Children(func() {
+			ui.Icon(c, iconChevron).Size(10, 10).TextColor(textFaint)
+		})
+		b.PopoverMenuButton(func(m *ui.Menu) {
+			for _, source := range Sources {
+				source := source
+				item := m.Item(source.MenuName()).Radio(source.Kind == current.Kind)
+				if source.SearchURL == nil {
+					item.Trailing("粘贴地址")
+				}
+				if item.Chosen() {
+					a.session.ChooseSource(source.Kind)
+				}
+			}
+		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+	})
 }
 
 // shelfList is the downloaded books, as rows of the same table the run's log
@@ -641,7 +681,9 @@ func (a *app) resultsScreen(c *ui.Context) {
 			FontSize(13).TextColor(textSoft).MaxLines(1)
 		ui.Box(c).Height(16).Shrink(0)
 		a.startField(c, false)
-		ui.Box(c).Height(16).Shrink(0)
+		ui.Box(c).Height(10).Shrink(0)
+		a.sourcePicker(c)
+		ui.Box(c).Height(12).Shrink(0)
 
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Children(func() {

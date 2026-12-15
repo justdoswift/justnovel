@@ -9,8 +9,10 @@ import (
 // Source describes a site JustNovel reads books from: how its pages are
 // addressed, which session it needs, and how fast it may be requested.
 type Source struct {
-	Kind        SourceKind
-	Name        string
+	Kind SourceKind
+	Name string
+	// ShortName is the name the source menu has room for; empty means Name.
+	ShortName   string
 	Placeholder string
 	Example     string
 	IdleDetail  string
@@ -63,6 +65,7 @@ var Sources = []Source{
 	{
 		Kind:             SourceShuba69,
 		Name:             "69 书吧",
+		ShortName:        "69 书吧",
 		Placeholder:      "粘贴目录页或章节页地址",
 		Example:          "https://www.69shuba.com/book/90028/",
 		IdleDetail:       "粘贴 69 书吧的书籍页、目录页或章节页，回车打开目录。",
@@ -86,6 +89,7 @@ var Sources = []Source{
 	{
 		Kind:                  SourcePiaotian,
 		Name:                  "飘天文学",
+		ShortName:             "飘天文学",
 		Placeholder:           "粘贴目录页或章节页地址",
 		Example:               "https://www.piaotia.com/html/15/15709/",
 		IdleDetail:            "粘贴飘天文学的目录页或章节页，回车打开目录。",
@@ -106,6 +110,7 @@ var Sources = []Source{
 	{
 		Kind:              SourceSto9,
 		Name:              "思兔 sto9",
+		ShortName:         "思兔",
 		Placeholder:       "粘贴目录页或章节页地址",
 		Example:           "https://sto9.com/book/13564/index.html",
 		IdleDetail:        "输入思兔 sto9 的章节页、书页或目录页 URL。",
@@ -128,6 +133,7 @@ var Sources = []Source{
 	{
 		Kind:             SourceBiqugeWiki,
 		Name:             "笔趣阁 biquge.wiki",
+		ShortName:        "笔趣阁",
 		Placeholder:      "粘贴书籍页地址",
 		Example:          "https://www.biquge.wiki/book/200243/",
 		IdleDetail:       "粘贴 biquge.wiki 的书籍页或阅读页，回车打开目录；站内搜索请用浏览器窗口。",
@@ -143,6 +149,14 @@ var Sources = []Source{
 		ChapterDelayMax:  1200 * time.Millisecond,
 		NormalizeCatalog: biqugeWikiCatalogURL,
 	},
+}
+
+// MenuName is what the source menu shows: the short name when it has one.
+func (s Source) MenuName() string {
+	if s.ShortName != "" {
+		return s.ShortName
+	}
+	return s.Name
 }
 
 // SourceFor returns the source of a kind.

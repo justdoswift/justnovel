@@ -184,3 +184,47 @@ func TestOpeningABiqugeWikiAddressReadsItsCatalog(t *testing.T) {
 		t.Fatalf("catalog = %+v", catalog)
 	}
 }
+
+// The field searches one site at a time, and the menu under it is how the
+// site changes. A title typed before the switch is searched again on the new
+// site, because the point of switching is to look for the same book there.
+func TestChoosingASourceSearchesTheSameTitleOnTheNewSite(t *testing.T) {
+	a := testApp(t)
+	*a.session.Input() = "武道"
+
+	if !a.session.ChooseSource(SourceBiqugeWiki) {
+		t.Fatal("the source was not switched")
+	}
+	if got := a.session.Source().Kind; got != SourceBiqugeWiki {
+		t.Errorf("source = %q", got)
+	}
+	if got := *a.session.Input(); got != "武道" {
+		t.Errorf("the title was lost: %q", got)
+	}
+	// biquge.wiki has no search of its own, so the search it started says so
+	// instead of silently searching another site.
+	if got := a.session.Phase(); got != PhaseFailed {
+		t.Errorf("phase = %v, want the search to answer at once", got)
+	}
+	if message := a.session.Message(); !strings.Contains(message, "搜索") {
+		t.Errorf("message = %q, want it to explain the site cannot search", message)
+	}
+}
+
+// An open book keeps its site: switching under it would throw away the
+// chapters already read.
+func TestChoosingASourceLeavesAnOpenBookAlone(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: sampleRefs(2),
+	}
+	if a.session.ChooseSource(SourcePiaotian) {
+		t.Error("the source changed under an open book")
+	}
+	if got := a.session.Source().Kind; got != SourceShuba69 {
+		t.Errorf("source = %q", got)
+	}
+	if a.session.Catalog() == nil {
+		t.Error("the open book was dropped")
+	}
+}

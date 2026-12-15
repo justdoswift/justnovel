@@ -438,6 +438,37 @@ func (s *Session) operationCurrentLocked(seq uint64) bool {
 	return seq == s.opSeq
 }
 
+// ChooseSource switches the site the window searches on, and searches again
+// when the field holds a title rather than an address: someone who typed a
+// book's name and got the wrong site's answer is switching so that the same
+// name is looked for somewhere else.
+//
+// A run in flight or an open book keeps its site. Switching under them would
+// throw away the chapters already read, so the menu refuses instead.
+func (s *Session) ChooseSource(kind SourceKind) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	if s.phase.Busy() || s.catalog != nil || s.source.Kind == kind {
+		s.mu.Unlock()
+		return false
+	}
+	query := trimParagraph(s.input)
+	isTitle := query != "" && !s.looksLikeAddress(query)
+	s.adoptLocked(SourceFor(kind))
+	if isTitle {
+		// adoptLocked clears the field when the text is not one of the new
+		// site's addresses; the title is what is being looked for.
+		s.input = query
+	}
+	s.mu.Unlock()
+	if isTitle {
+		s.search()
+	}
+	return true
+}
+
 // adopt switches the site, keeping the address when it already belongs to the
 // new one.
 func (s *Session) adopt(source Source) {
