@@ -129,7 +129,8 @@ func shuba69Author(html string) string {
 
 func shuba69Chapters(html string, base *url.URL) []ChapterRef {
 	matches := allMatches(`<a[^>]+href=["']([^"']*(?:/txt/\d+/\d+[^"']*))["'][^>]*>(.*?)</a>`, html)
-	seen := map[string]bool{}
+	seenURL := map[string]bool{}
+	var keys []shuba69Key
 	var chapters []ChapterRef
 	for _, m := range matches {
 		if len(m) < 2 {
@@ -141,13 +142,74 @@ func shuba69Chapters(html string, base *url.URL) []ChapterRef {
 			continue
 		}
 		resolved := resolveURL(base, href)
-		if resolved == "" || seen[resolved] {
+		if resolved == "" || seenURL[resolved] {
 			continue
 		}
-		seen[resolved] = true
+		seenURL[resolved] = true
+		// The site lists some books twice: once under the ids its own
+		// catalog now uses, and once under older ids whose titles still
+		// carry the old "12." numbering (or are cut short). Both copies
+		// have different addresses, so the address alone cannot tell them
+		// apart; the title, stripped of that numbering and punctuation,
+		// can.
+		key := shuba69ChapterKey(title)
+		if shuba69SameChapter(keys, key) {
+			continue
+		}
+		keys = append(keys, key)
 		chapters = append(chapters, ChapterRef{Title: title, URL: resolved, Order: len(chapters) + 1})
 	}
 	return chapters
+}
+
+// shuba69Key is what identifies one chapter across the catalog's two copies:
+// the title without the old "12." order prefix, punctuation or spaces, and
+// whether it carried that prefix at all.
+type shuba69Key struct {
+	text     string
+	numbered bool
+}
+
+var (
+	reShuba69OrderPrefix = regexp.MustCompile(`^\s*\d+\s*[.、．]\s*`)
+	reNonChapterRune     = regexp.MustCompile(`[\p{Punct}\p{P}\p{S}\s]`)
+)
+
+// shuba69ChapterKey is a chapter title reduced to what identifies the same
+// chapter in both copies: the old "12." order prefix and punctuation are
+// dropped, and the "第N章" number stays, so two chapters that share a name
+// but not a number keep their distance.
+func shuba69ChapterKey(title string) shuba69Key {
+	trimmed := reShuba69OrderPrefix.ReplaceAllString(title, "")
+	return shuba69Key{
+		text:     strings.ToLower(reNonChapterRune.ReplaceAllString(trimmed, "")),
+		numbered: trimmed != title,
+	}
+}
+
+// shuba69SameChapter reports whether key names a chapter already read.
+//
+// The same title is the same chapter. A shortened title also matches when
+// one of the two copies carries the old order prefix: that copy cut long
+// titles off ("同人11：…番外1" against "同人11：…番外1——榴弹怕水"). Without the
+// prefix, a title that begins with another is a different chapter.
+func shuba69SameChapter(keys []shuba69Key, key shuba69Key) bool {
+	if key.text == "" {
+		return false
+	}
+	for _, seen := range keys {
+		if seen.text == key.text {
+			return true
+		}
+		if !seen.numbered && !key.numbered {
+			continue
+		}
+		if len(key.text) >= 6 && len(seen.text) >= 6 &&
+			(strings.HasPrefix(seen.text, key.text) || strings.HasPrefix(key.text, seen.text)) {
+			return true
+		}
+	}
+	return false
 }
 
 func looksLikeNavigation(title string) bool {

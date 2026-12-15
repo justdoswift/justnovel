@@ -1155,6 +1155,11 @@ func (a *app) moreMenu(c *ui.Context) {
 				s.startDownload()
 			}
 		}
+		if s.phase == PhaseFinished && s.Catalog() != nil {
+			if m.Item("重新下载").Chosen() {
+				s.Redownload()
+			}
+		}
 		if len(s.Chapters()) > 0 {
 			if m.Item("查看已下载章节").Chosen() {
 				a.editChapters = false
@@ -1234,6 +1239,7 @@ func (a *app) footer(c *ui.Context) {
 				case s.CanStart():
 					iconButton(c, iconPlay, "开始下载", accent, s.startDownload)
 				case s.phase == PhaseFinished && len(s.Chapters()) > 0:
+					iconButton(c, iconRetry, "重新下载", textSoft, s.Redownload)
 					iconButton(c, iconFolder, "打开文件夹", textSoft, a.revealSaved)
 					iconButton(c, iconExport, "再导出一份", accent, a.openExportDialog)
 				case s.CanExport():

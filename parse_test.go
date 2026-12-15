@@ -298,3 +298,74 @@ func TestCoverBytesAreNamedNotTrusted(t *testing.T) {
 		t.Error("an HTML page counts as a cover")
 	}
 }
+
+// Some 69shuba books are listed twice in one catalog: once under the ids the
+// site uses now, and once under older ids whose titles still carry the old
+// "12." numbering and are sometimes cut short. Two addresses, one chapter:
+// keeping both doubled the book in the app and in every export.
+func TestShuba69CatalogDropsTheSecondCopyOfAChapter(t *testing.T) {
+	base := mustURL(t, "https://www.69shuba.com/book/30929/")
+	pairs := []struct{ fresh, old, want string }{
+		{"37976510", "22049608", "第1章 明道宫"},
+		{"37976511", "22049612", "第2章 赤心队"},
+		{"37976949", "26053186", "第433章 敕约"},
+		{"37976969", "26043070", "同人33：我真的曾经是个皇帝啊泗水停涨"},
+		{"37976952", "26089528", "完本感言"},
+		{"37976953", "26089527", "第436章 附录：番外1榴弹怕水"},
+		{"37976954", "26090055", "番外2榴弹怕水"},
+		{"37976990", "26890619", "新书已发《黜龙》"},
+	}
+	var page strings.Builder
+	page.WriteString(`<html><head><meta property="og:novel:book_name" content="绍宋"></head><body>`)
+	for _, p := range pairs {
+		title := p.want
+		oldTitle := p.want
+		// What the old copy says, exactly as the site prints it: a numbered
+		// prefix and, for long titles, a cut tail or a dash.
+		switch p.want {
+		case "第1章 明道宫":
+			oldTitle = "1.第1章 明道宫"
+		case "第2章 赤心队":
+			oldTitle = "2.第2章 赤心队"
+		case "第433章 敕约":
+			oldTitle = "440.第433章 敕约"
+		case "同人33：我真的曾经是个皇帝啊泗水停涨":
+			oldTitle = "481.同人33：我真的曾经是个皇帝啊——泗水"
+		case "完本感言":
+			oldTitle = "443.完本感言"
+		case "第436章 附录：番外1榴弹怕水":
+			oldTitle = "444.第436章 附录：番外1——榴弹怕水"
+		case "番外2榴弹怕水":
+			oldTitle = "446.番外2——榴弹怕水"
+		case "新书已发《黜龙》":
+			oldTitle = "482.新书已发《黜龙》"
+		}
+		page.WriteString(`<a href="/txt/30929/` + p.fresh + `">` + title + `</a>`)
+		page.WriteString(`<a href="/txt/30929/` + p.old + `">` + oldTitle + `</a>`)
+	}
+	// Two real chapters whose titles begin the same way are not copies.
+	page.WriteString(`<a href="/txt/30929/37976601">第91章 开始</a><a href="/txt/30929/37976602">第91章 开始之前</a>`)
+	page.WriteString(`</body></html>`)
+
+	catalog, err := shuba69Adapter{}.ParseCatalog(page.String(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Chapters) != len(pairs)+2 {
+		for _, c := range catalog.Chapters {
+			t.Logf("%2d %s", c.Order, c.Title)
+		}
+		t.Fatalf("chapters = %d, want %d: each chapter once, plus the two distinct ones", len(catalog.Chapters), len(pairs)+2)
+	}
+	for i, p := range pairs {
+		if got := catalog.Chapters[i].Title; got != p.want {
+			t.Errorf("chapter %d = %q, want the current copy %q", i+1, got, p.want)
+		}
+	}
+	if got := catalog.Chapters[len(pairs)].Title; got != "第91章 开始" {
+		t.Errorf("the %dth chapter = %q, a real chapter was dropped", len(pairs)+1, got)
+	}
+	if got := catalog.Chapters[len(pairs)+1].Title; got != "第91章 开始之前" {
+		t.Errorf("the last chapter = %q, a real chapter was dropped", got)
+	}
+}

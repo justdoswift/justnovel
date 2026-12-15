@@ -96,6 +96,11 @@ type Session struct {
 	lastSaved string
 	lastErr   error
 
+	// redownloadPending is set while a catalog is being read again for a
+	// book already in the window: once the fresh catalog is in, the run
+	// starts by itself instead of waiting for another click.
+	redownloadPending bool
+
 	// autoResumeAt is when a rate-limited run tries again by itself. The
 	// countdown shows it, and the manual resume button stays available: the
 	// wait is a convenience, not a lock. autoResumeGen invalidates a
@@ -398,6 +403,7 @@ func (s *Session) resetLocked() {
 	s.recordID = ""
 	s.lastSaved = ""
 	s.lastErr = nil
+	s.redownloadPending = false
 	s.progress = nil
 	s.startedAt = time.Time{}
 	s.startCount = 0

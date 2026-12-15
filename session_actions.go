@@ -411,6 +411,13 @@ func (s *Session) readCatalogLocked(op uint64) {
 			// a verification, a failure and a retry, so the page is only ever
 			// put away on the way into the work it produced.
 			s.panel.HideBrowser()
+			// A book asked for again is not waiting for another click: the
+			// fresh catalog starts downloading as soon as it is in, so the
+			// one gesture (重新下载) covers the whole rebuild.
+			if s.redownloadPending {
+				s.redownloadPending = false
+				s.startDownloadLocked()
+			}
 		})
 	}()
 }
@@ -447,6 +454,7 @@ func (s *Session) fetchCover(ctx context.Context, source Source, panel Panel, ca
 // catalogFailedLocked reports a catalog that could not be read. The caller
 // holds the lock.
 func (s *Session) catalogFailedLocked(err error) {
+	s.redownloadPending = false
 	if needsManualVerification(err) {
 		s.logfLocked(LogWarn, "需要人工验证", err.Error())
 		s.setPhaseLocked(PhaseFailed, "站点需要人工验证。", err.Error())
@@ -746,6 +754,12 @@ func (s *Session) cancelSearch() {
 func (s *Session) startDownload() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.startDownloadLocked()
+}
+
+// startDownloadLocked begins the book from its first chapter. The caller
+// holds the lock.
+func (s *Session) startDownloadLocked() {
 	if s.catalog == nil || s.phase.Busy() {
 		return
 	}
@@ -753,6 +767,33 @@ func (s *Session) startDownload() {
 	s.next = 0
 	s.recordID = ""
 	s.launchDownloadLocked()
+}
+
+// Redownload reads the book's catalog again from its site and downloads it
+// from the first chapter. A finished book can be rebuilt this way after the
+// site changed its catalog, such as a chapter it listed twice, or a chapter
+// fixed since the last run: the catalog the window holds is thrown away, a
+// fresh one is read the same way a pasted address is, and once it is in the
+// run starts on its own.
+func (s *Session) Redownload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.catalog == nil || s.phase.Busy() {
+		return
+	}
+	page := s.catalog.SourceURL
+	if page == "" {
+		return
+	}
+	s.input = page
+	// Clearing the book first is what makes openSourceLocked read the site
+	// again: the same address already open is normally kept, because
+	// reopening it to pass a verification must not throw the chapters away.
+	s.resetLocked()
+	s.openSourceLocked()
+	if s.phase == PhaseParsing {
+		s.redownloadPending = true
+	}
 }
 
 // resumeDownload continues from the chapter the run stopped on.
