@@ -59,9 +59,9 @@ func (a *app) chapterReaderDialog(c *ui.Context) {
 			})
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Textf(c, "%d 字 · 正文可选中复制", len([]rune(chapter.PlainText))).
-					FontSize(11).TextColor(textFaint).FontFeatures("tnum")
+					FontSize(12).TextColor(textFaint).FontFeatures("tnum")
 				ui.Spacer(c)
-				close := ui.Button(c, "关闭").FontSize(12).Height(30).Padding(0, 12).Radius(8).
+				close := ui.Button(c, "关闭").FontSize(12).Height(30).Padding(0, 12).Radius(10).
 					Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textMain)
 				if close.Hovered() {
 					close.Background(fill)

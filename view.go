@@ -12,7 +12,7 @@ import (
 // The visual system: a quiet reading surface with a few floating controls.
 // Glass belongs to the window furniture; the catalog, the log, the sheets
 // and the primary action stay opaque so long reading sessions keep their
-// contrast. The J seal and system blue remain the only brand accents.
+// contrast. The J seal and Tone UI's pure-ink accent remain the only accents.
 const (
 	// toolbarHeight is the one row of furniture at the top of the window.
 	toolbarHeight float32 = 52
@@ -29,48 +29,49 @@ var (
 	// groundHex is the paper the whole app is drawn on. It is written once
 	// because the native windows set their own background from it before any
 	// view draws, and a second literal there drifted out of step with this one.
-	groundHex = "#f4f3f1"
+	// The palette is Tone UI's Radix Sand light surface ladder.
+	groundHex = "#f7f7f5"
 	// ground is the window's paper: a light neutral with a touch of warmth, so
 	// the white field of the work column reads as a sheet laid on it.
 	ground      = ui.Hex(groundHex)
 	contentBg   = ui.Hex("#ffffff")
-	fill        = ui.Hex("#e9e8ea")
-	fillStrong  = ui.Hex("#dedde0")
-	textMain    = ui.Hex("#1d1d1f")
-	textSoft    = ui.Hex("#6e6e73")
-	textFaint   = ui.Hex("#86868b")
-	textSidebar = ui.Hex("#56565b")
+	fill        = ui.RGBA(26, 26, 23, 0.045)
+	fillStrong  = ui.RGBA(26, 26, 23, 0.09)
+	textMain    = ui.Hex("#1a1a17")
+	textSoft    = ui.Hex("#504f4a")
+	textFaint   = ui.Hex("#63625d")
+	textSidebar = ui.Hex("#383733")
 
-	separator       = ui.RGBA(0, 0, 0, 0.08)
-	separatorStrong = ui.RGBA(0, 0, 0, 0.16)
+	separator       = ui.RGBA(26, 26, 23, 0.055)
+	separatorStrong = ui.Hex("#d2d1cb")
 	// fieldBorder is the edge of the one input, and selectionStroke its edge
 	// while the pointer or the keyboard is on it: a field on white needs an
 	// edge that is drawn, not implied.
-	fieldBorder     = ui.RGBA(0, 0, 0, 0.12)
-	selectionStroke = ui.RGBA(0, 122, 255, 0.55)
+	fieldBorder     = ui.Hex("#8f8d86")
+	selectionStroke = ui.RGBA(26, 26, 23, 0.35)
 	// warningStrong is the bar's amber while a run waits or was interrupted: a
-	// bar in the action blue would say "running" when nothing is.
-	warningStrong = ui.Hex("#e8a33d")
+	// bar in the action ink would say "running" when nothing is.
+	warningStrong = ui.Hex("#b87700")
 
-	accent    = ui.Hex("#007aff")
-	accentInk = ui.Hex("#ffffff")
-	// accentText is the darker blue for blue words: #007aff on white is
-	// 3.9:1, under what an 11–12pt label needs to be read.
-	accentText = ui.Hex("#0057b8")
+	accent    = ui.Hex("#1a1a17")
+	accentInk = ui.Hex("#fdfdfc")
+	// accentText is the ink used for action words, matching Tone's monochrome
+	// accent-ink pair on the light canvas.
+	accentText = ui.Hex("#1a1a17")
 	// seal is the app's own mark: one warm red, used by the wordmark and the
 	// empty screen's tile so the app has one identity rather than two.
 	seal    = ui.Hex("#c2412a")
-	danger  = ui.Hex("#ff3b30")
-	warning = ui.Hex("#ff9500")
-	success = ui.Hex("#34c759")
+	danger  = ui.Hex("#ce2d32")
+	warning = ui.Hex("#b87700")
+	success = ui.Hex("#1a7e64")
 
-	dangerText  = ui.Hex("#d70015")
-	warningText = ui.Hex("#8a4b00")
-	successText = ui.Hex("#1e7a34")
+	dangerText  = ui.Hex("#bf2328")
+	warningText = ui.Hex("#8a4f00")
+	successText = ui.Hex("#156f57")
 
-	selection       = ui.RGBA(0, 122, 255, 0.12)
-	selectionStrong = ui.RGBA(0, 122, 255, 0.18)
-	progressBg      = ui.RGBA(0, 0, 0, 0.08)
+	selection       = ui.RGBA(26, 26, 23, 0.06)
+	selectionStrong = ui.RGBA(26, 26, 23, 0.10)
+	progressBg      = ui.RGBA(26, 26, 23, 0.06)
 )
 
 var theme = func() *ui.Theme {
@@ -85,23 +86,23 @@ var theme = func() *ui.Theme {
 	// for icons and decoration, not for 11–13pt words.
 	t.TextMuted = textSoft
 	t.Accent = accent
-	t.AccentHover = ui.Hex("#0068d9")
-	t.AccentPressed = ui.Hex("#0057b8")
+	t.AccentHover = ui.Hex("#2e2d2a")
+	t.AccentPressed = ui.Hex("#111110")
 	t.AccentText = accentInk
-	t.InactiveAccent = ui.Hex("#d1d1d6")
+	t.InactiveAccent = ui.Hex("#d2d1cb")
 	t.Danger = danger
 	t.Warning = warning
 	t.Success = success
 	t.Selection = selection
-	t.Focus = ui.RGBA(0, 122, 255, 0.35)
+	t.Focus = ui.RGBA(26, 26, 23, 0.28)
 	t.FocusRingWidth = 3
 	t.FocusRingOffset = 2
 	t.Inverse = textMain
 	t.InverseText = contentBg
-	t.Radius = 8
+	t.Radius = 10
 	t.Spacing = 4
 	t.FontSize = 13
-	t.Scrollbar = ui.RGBA(0, 0, 0, 0.20)
+	t.Scrollbar = ui.RGBA(26, 26, 23, 0.20)
 	return t
 }()
 
@@ -275,7 +276,7 @@ func (a *app) toolbarTitle(c *ui.Context, narrow bool) {
 				MaxLines(1).Tooltip(title)
 		}
 		if subtitle != "" {
-			ui.Text(c, subtitle).FontSize(11).TextColor(textSoft).MaxLines(1)
+			ui.Text(c, subtitle).FontSize(12).TextColor(textSoft).MaxLines(1)
 		}
 	})
 }
@@ -285,7 +286,7 @@ func (a *app) toolbarTitle(c *ui.Context, narrow bool) {
 func (a *app) seal(c *ui.Context, size float32) {
 	ui.Column(c).Size(size, size).Radius(size / 4).Shrink(0).Background(seal).
 		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, "J").FontSize(size * 0.54).FontWeight(700).TextColor(accentInk)
+		ui.Text(c, "J").FontSize(size * 0.54).FontWeight(600).TextColor(accentInk)
 	})
 }
 
@@ -482,16 +483,14 @@ func (a *app) screenName() string {
 	return "shelf"
 }
 
-// kicker is the small letter-spaced label over a screen, naming what the
-// screen is. It is the only place the app speaks in small caps.
+// kicker is the small label over a screen, naming what the screen is.
 func kicker(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(10).FontWeight(600).
-		LetterSpacing(1.6).TextColor(textFaint)
+	ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(textSoft)
 }
 
 // screenTitleText is a screen's subject, set large enough to lead the page.
 func screenTitleText(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(30).FontWeight(700).TextColor(textMain).
+	ui.Text(c, text).FontSize(30).FontWeight(600).TextColor(textMain).
 		MaxLines(2).LineHeight(1.2)
 }
 
@@ -589,8 +588,8 @@ func (a *app) startPlaceholder() string {
 func (a *app) sourcePicker(c *ui.Context) {
 	current := a.session.Source()
 	ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
-		ui.Text(c, "搜索源").FontSize(11).TextColor(textFaint)
-		b := ui.Button(c, current.MenuName()).FontSize(11).Height(22).Padding(0, 6).Radius(11).
+		ui.Text(c, "搜索源").FontSize(12).TextColor(textFaint)
+		b := ui.Button(c, current.MenuName()).FontSize(12).Height(22).Padding(0, 6).Radius(11).
 			Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft).
 			Tooltip("换一个站点搜索")
 		if b.Hovered() {
@@ -622,9 +621,9 @@ func (a *app) sourcePicker(c *ui.Context) {
 func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
 	ui.Column(c).Gap(0).Children(func() {
 		ui.Row(c).Height(28).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "最近下载").FontSize(10).FontWeight(600).
+			ui.Text(c, "最近下载").FontSize(12).FontWeight(600).
 				LetterSpacing(1.2).TextColor(textFaint).Grow(1)
-			ui.Textf(c, "%d 本", len(records)).FontSize(10).TextColor(textFaint).
+			ui.Textf(c, "%d 本", len(records)).FontSize(12).TextColor(textFaint).
 				FontFeatures("tnum")
 		})
 		ui.Box(c).Height(1).Shrink(0).Background(separator)
@@ -647,14 +646,14 @@ func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
 							Grow(1).MaxLines(1)
 						if record.CanResume() {
 							ui.Textf(c, "%d / %d", record.ReadChapters, record.TotalChapters).
-								FontSize(11).TextColor(accentText).FontFeatures("tnum")
-							ui.Text(c, "继续").FontSize(11).TextColor(accentText)
+								FontSize(12).TextColor(accentText).FontFeatures("tnum")
+							ui.Text(c, "继续").FontSize(12).TextColor(accentText)
 						} else {
 							ui.Text(c, completeLabelFor(record.Downloaded, record.TotalChapters, record.Format)).
-								FontSize(11).TextColor(textFaint).FontFeatures("tnum")
+								FontSize(12).TextColor(textFaint).FontFeatures("tnum")
 						}
 						ui.Text(c, record.UpdatedAt.Format("01-02")).
-							FontSize(11).TextColor(textFaint).FontFeatures("tnum")
+							FontSize(12).TextColor(textFaint).FontFeatures("tnum")
 					})
 					ui.Box(c).Height(1).Shrink(0).Background(separator)
 				}
@@ -670,7 +669,7 @@ func (a *app) waitScreen(c *ui.Context) {
 		ui.Column(c).AlignItems(ui.Center).Gap(0).Children(func() {
 			ui.Spinner(c).Size(18, 18)
 			ui.Box(c).Height(22).Shrink(0)
-			kicker(c, strings.ToUpper(a.phaseKicker()))
+			kicker(c, a.phaseKicker())
 			ui.Box(c).Height(12).Shrink(0)
 			ui.Text(c, a.session.Message()).FontSize(14).TextColor(textSoft).
 				TextAlign(ui.Center).MaxLines(3).LineHeight(1.6)
@@ -688,13 +687,13 @@ func (a *app) waitScreen(c *ui.Context) {
 func (a *app) phaseKicker() string {
 	switch a.session.Phase() {
 	case PhaseSearching:
-		return "searching"
+		return "搜索中"
 	case PhaseParsing:
-		return "reading catalog"
+		return "读取目录"
 	case PhaseBuilding:
-		return "building epub"
+		return "生成 EPUB"
 	}
-	return "working"
+	return "处理中"
 }
 
 // resultsScreen is what a search found, as the same rows as the shelf: a hit
@@ -727,7 +726,7 @@ func (a *app) resultsScreen(c *ui.Context) {
 						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 							ui.Text(c, hit.Title).FontSize(13).TextColor(textMain).MaxLines(1)
 							if namesAuthor(hit.Author) {
-								ui.Text(c, hit.Author).FontSize(11).TextColor(textFaint).MaxLines(1)
+								ui.Text(c, hit.Author).FontSize(12).TextColor(textFaint).MaxLines(1)
 							}
 						})
 						ui.Text(c, "下载").FontSize(12).TextColor(accentText)
@@ -786,7 +785,7 @@ func (a *app) bookBody(c *ui.Context) {
 	ui.Row(c).Height(40).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, "章节").FontSize(13).FontWeight(600).TextColor(textMain).Shrink(0)
 		ui.Spacer(c)
-		ui.Textf(c, "导出 %d / %d 章", included, len(chapters)).FontSize(11).
+		ui.Textf(c, "导出 %d / %d 章", included, len(chapters)).FontSize(12).
 			TextColor(textSoft).FontFeatures("tnum").Shrink(0)
 		label, color := "编辑", textSoft
 		if a.chapterEditing {
@@ -872,7 +871,7 @@ func (a *app) chapterList(c *ui.Context) {
 				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, chapter.Title).FontSize(12).TextColor(titleColor).
 						MaxLines(1).Tooltip(chapter.Title)
-					ui.Text(c, detail).FontSize(11).TextColor(warningText).
+					ui.Text(c, detail).FontSize(12).TextColor(warningText).
 						MaxLines(1).Tooltip(detail)
 				})
 			} else {
@@ -883,7 +882,7 @@ func (a *app) chapterList(c *ui.Context) {
 			// lives in the right gutter after it, fading in with edit mode.
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 				took := chapterDuration(chapter)
-				ui.Text(c, took).FontSize(11).TextColor(textFaint).Width(58).
+				ui.Text(c, took).FontSize(12).TextColor(textFaint).Width(58).
 					TextAlign(ui.End).FontFeatures("tnum").Shrink(0).
 					Tooltip("下载耗时 " + took)
 				ui.Box(c).Width(24).Height(24).Shrink(0).
@@ -899,7 +898,7 @@ func (a *app) chapterList(c *ui.Context) {
 						Transition(editControlTransition)
 					color := textSoft
 					if remove.Hovered() {
-						remove.Background(ui.RGBA(190, 45, 40, 0.12))
+						remove.Background(ui.RGBA(206, 45, 50, 0.10))
 						color = dangerText
 					}
 					remove.Children(func() {
@@ -922,12 +921,12 @@ func (a *app) aiNoticeBar(c *ui.Context) {
 	if count == 0 {
 		text = "AI 没有发现重复或非正文的章节。"
 	}
-	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(8).
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(10).
 		Background(fill).Children(func() {
 		ui.Icon(c, iconSparkle).Size(13, 13).TextColor(accent).Shrink(0)
 		ui.Text(c, text).FontSize(12).TextColor(textMain).Grow(1).MaxLines(2)
 		quiet := func(label string, action func()) {
-			b := ui.Button(c, label).FontSize(11).Height(24).Padding(0, 8).Radius(6).
+			b := ui.Button(c, label).FontSize(12).Height(24).Padding(0, 8).Radius(6).
 				Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
 			if b.Hovered() {
 				b.Background(contentBg)
@@ -976,14 +975,14 @@ func (a *app) metric(c *ui.Context) {
 			// The count rolls up as chapters land, digit by digit, so a run
 			// that is working reads as working even between two frames of the
 			// log.
-			ui.Text(c, itoa(snap.Completed)).FontSize(42).FontWeight(700).
+			ui.Text(c, itoa(snap.Completed)).FontSize(42).FontWeight(600).
 				TextColor(textMain).FontFeatures("tnum").LetterSpacing(-1).
 				ContentTransition(ui.ContentTransition{Numeric: true})
 			ui.Textf(c, "/ %d 章", snap.Total).FontSize(15).TextColor(textSoft).
 				FontFeatures("tnum")
 		}
 		percent := func() {
-			ui.Textf(c, "%.2f%%", pct).FontSize(38).FontWeight(700).
+			ui.Textf(c, "%.2f%%", pct).FontSize(38).FontWeight(600).
 				TextColor(accent).FontFeatures("tnum").LetterSpacing(-1).
 				ContentTransition(ui.ContentTransition{Numeric: true})
 		}
@@ -1017,18 +1016,18 @@ func (a *app) metric(c *ui.Context) {
 				if current == "" {
 					current = a.session.Message()
 				}
-				ui.Text(c, "当前："+current).FontSize(11).TextColor(textSoft).
+				ui.Text(c, "当前："+current).FontSize(12).TextColor(textSoft).
 					Grow(1).MaxLines(1)
 				if pace := a.paceLabel(snap); pace != "" {
-					ui.Text(c, "速度："+pace).FontSize(11).TextColor(textSoft).
+					ui.Text(c, "速度："+pace).FontSize(12).TextColor(textSoft).
 						FontFeatures("tnum").Shrink(0)
 				}
 				if eta := a.etaLabel(snap); eta != "" {
-					ui.Text(c, "剩余："+eta).FontSize(11).TextColor(textSoft).
+					ui.Text(c, "剩余："+eta).FontSize(12).TextColor(textSoft).
 						FontFeatures("tnum").Shrink(0)
 				}
 			default:
-				ui.Text(c, a.session.Message()).FontSize(11).TextColor(textSoft).
+				ui.Text(c, a.session.Message()).FontSize(12).TextColor(textSoft).
 					Grow(1).MaxLines(1)
 			}
 		})
@@ -1061,29 +1060,29 @@ func (a *app) progressBar(c *ui.Context, fraction float64, color ui.Color) {
 func (a *app) runKicker() string {
 	switch a.session.Phase() {
 	case PhaseDownloading:
-		return "DOWNLOADING EPUB"
+		return "正在下载 EPUB"
 	case PhasePaused:
-		return "PAUSED"
+		return "已暂停"
 	case PhaseFailed:
-		return "INTERRUPTED"
+		return "下载中断"
 	case PhaseFinished:
-		return "EXPORTED"
+		return "已导出"
 	case PhaseStopped:
-		return "STOPPED"
+		return "已停止"
 	case PhaseBuilding:
-		return "BUILDING EPUB"
+		return "正在生成 EPUB"
 	}
-	return "READY"
+	return "准备就绪"
 }
 
 // catalogHead is the book before the first chapter: its name, its author and
 // what it holds, in the same measure the metric uses.
 func (a *app) catalogHead(c *ui.Context, catalog *BookCatalog) {
 	ui.Column(c).Shrink(0).Padding(24, 0, 18, 0).Gap(0).Children(func() {
-		kicker(c, "CATALOG READY")
+		kicker(c, "目录已就绪")
 		ui.Box(c).Height(12).Shrink(0)
 		ui.Row(c).AlignItems(ui.Baseline).Gap(8).Children(func() {
-			ui.Text(c, itoa(len(catalog.Chapters))).FontSize(42).FontWeight(700).
+			ui.Text(c, itoa(len(catalog.Chapters))).FontSize(42).FontWeight(600).
 				TextColor(textMain).FontFeatures("tnum").LetterSpacing(-1).
 				ContentTransition(ui.ContentTransition{Numeric: true})
 			ui.Text(c, "章待下载").FontSize(15).TextColor(textSoft)
@@ -1160,7 +1159,7 @@ func (a *app) browserScreen(c *ui.Context) {
 				ui.Icon(c, iconGlobe).Size(20, 20).TextColor(textSoft)
 			})
 			ui.Box(c).Height(20).Shrink(0)
-			kicker(c, "BROWSER")
+			kicker(c, "浏览器")
 			ui.Box(c).Height(12).Shrink(0)
 			title := state.Title
 			if title == "" {
@@ -1258,9 +1257,9 @@ func (a *app) logTable(c *ui.Context) {
 	ui.Row(c).Height(22).Shrink(0).Gap(9).AlignItems(ui.Center).
 		Children(func() {
 			ui.Box(c).Size(12, 12).Shrink(0)
-			ui.Text(c, "时间").FontSize(10).TextColor(textFaint).Width(56).Shrink(0)
-			ui.Text(c, "章节").FontSize(10).TextColor(textFaint).Grow(1)
-			ui.Text(c, "耗时").FontSize(10).TextColor(textFaint).Width(56).
+			ui.Text(c, "时间").FontSize(12).TextColor(textFaint).Width(56).Shrink(0)
+			ui.Text(c, "章节").FontSize(12).TextColor(textFaint).Grow(1)
+			ui.Text(c, "耗时").FontSize(12).TextColor(textFaint).Width(56).
 				TextAlign(ui.End).Shrink(0)
 		})
 
@@ -1320,14 +1319,14 @@ func (a *app) logRow(c *ui.Context, line LogLine) {
 		// tape reads as growing rather than as a line appearing in it.
 		Transition(logRowTransition).Children(func() {
 		ui.Icon(c, icon).Size(12, 12).TextColor(markColor).Shrink(0)
-		ui.Text(c, line.At.Format("15:04:05")).FontSize(11).
+		ui.Text(c, line.At.Format("15:04:05")).FontSize(12).
 			TextColor(textFaint).Width(56).FontFeatures("tnum").Shrink(0)
 		ui.Text(c, text).FontSize(12).TextColor(textColor).Grow(1).MaxLines(1)
 		if line.Detail != "" {
-			ui.Text(c, line.Detail).FontSize(11).TextColor(textFaint).MaxLines(1).Shrink(0)
+			ui.Text(c, line.Detail).FontSize(12).TextColor(textFaint).MaxLines(1).Shrink(0)
 		}
 		if line.Took > 0 {
-			ui.Text(c, shortDuration(line.Took)).FontSize(11).
+			ui.Text(c, shortDuration(line.Took)).FontSize(12).
 				TextColor(textFaint).Width(56).TextAlign(ui.End).
 				FontFeatures("tnum").Shrink(0)
 		}
@@ -1713,13 +1712,13 @@ func (a *app) etaLabel(snap *Progress) string {
 // border and the deeper shadow still lift the panel off it.
 func (a *app) card(c *ui.Context, open *bool, width float32, fn func()) {
 	ui.DialogBase(c, open, func(backdrop, card ui.Element) {
-		backdrop.Background(ui.RGBA(52, 43, 34, 0.12)).
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.12)).
 			Justify(ui.Center).AlignItems(ui.Center).Padding(32).
 			Transition(backdropTransition)
 		card.Transition(cardTransition)
-		card.Background(ground).Padding(22, 22, 18, 22).Radius(14).
+		card.Background(ground).Padding(22, 22, 18, 22).Radius(16).
 			Border(1, separatorStrong).
-			Shadow(0, 20, 46, -14, ui.RGBA(45, 36, 26, 0.24))
+			Shadow(0, 20, 46, -14, ui.RGBA(0, 0, 0, 0.18))
 		ui.Column(c).Width(width).Children(fn)
 	})
 }
@@ -1737,15 +1736,15 @@ func (a *app) card(c *ui.Context, open *bool, width float32, fn func()) {
 // materials read as two different apps.
 func (a *app) alert(c *ui.Context, open *bool, title, message string, buttons func()) {
 	ui.DialogBase(c, open, func(backdrop, card ui.Element) {
-		backdrop.Background(ui.RGBA(52, 43, 34, 0.12)).
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.12)).
 			Justify(ui.Center).AlignItems(ui.Center).Padding(40).
 			Transition(backdropTransition)
 		// A question comes forward from just behind the window's surface, as a
 		// system alert does, and the dimming under it comes with it.
 		card.Transition(cardTransition)
-		card.Background(ground).Padding(22, 24, 20, 24).Radius(14).
+		card.Background(ground).Padding(22, 24, 20, 24).Radius(16).
 			Border(1, separatorStrong).
-			Shadow(0, 20, 46, -14, ui.RGBA(45, 36, 26, 0.24))
+			Shadow(0, 20, 46, -14, ui.RGBA(0, 0, 0, 0.18))
 		ui.Column(c).Width(360).Gap(0).Children(func() {
 			ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(textMain).MaxLines(2)
 			if message != "" {
@@ -1807,13 +1806,13 @@ func sheetTitle(c *ui.Context, title, subtitle string) {
 	ui.Column(c).Gap(4).Children(func() {
 		ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(textMain)
 		if subtitle != "" {
-			ui.Text(c, subtitle).FontSize(11).TextColor(textSoft)
+			ui.Text(c, subtitle).FontSize(12).TextColor(textSoft)
 		}
 	})
 }
 
 func fieldLabel(c *ui.Context, label string) ui.Element {
-	return ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(textSoft)
+	return ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(textSoft)
 }
 
 // typeCover is the cover a book gets when it has no image: the first
@@ -1828,7 +1827,7 @@ func typeCover(c *ui.Context, title string, width, height, size float32, border 
 		AlignItems(ui.Center).Justify(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, firstRune(title)).FontSize(size).FontWeight(600).TextColor(textSoft)
 		if caption != "" {
-			ui.Text(c, caption).FontSize(11).TextColor(textSidebar)
+			ui.Text(c, caption).FontSize(12).TextColor(textSidebar)
 		}
 	})
 }
@@ -1927,9 +1926,9 @@ func (a *app) exportDialog(c *ui.Context) {
 						if len(a.draft.CoverImage) > 0 {
 							label = "更换封面"
 						}
-						ui.Button(c, label).FontSize(11).Height(26).Radius(6).OnClick(a.importCover)
+						ui.Button(c, label).FontSize(12).Height(26).Radius(6).OnClick(a.importCover)
 						if len(a.draft.CoverImage) > 0 {
-							remove := ui.Button(c, "移除封面").FontSize(11).Height(26).Radius(6).
+							remove := ui.Button(c, "移除封面").FontSize(12).Height(26).Radius(6).
 								Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
 							if remove.Hovered() {
 								remove.Background(fill)
@@ -1944,7 +1943,7 @@ func (a *app) exportDialog(c *ui.Context) {
 			ui.Divider(c).Background(separator)
 
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Textf(c, "将导出 %d 章", included).FontSize(11).
+				ui.Textf(c, "将导出 %d 章", included).FontSize(12).
 					TextColor(textSoft).FontFeatures("tnum")
 				ui.Spacer(c)
 				cancel := ui.Button(c, "取消").FontSize(12).Height(30).Padding(0, 12).Radius(8).
@@ -1991,7 +1990,7 @@ func (a *app) historyDialog(c *ui.Context) {
 				// need one scrolls inside it, and the card stays the height of
 				// the record it is showing.
 				ui.Column(c).Width(196).MaxHeight(listMax).Shrink(0).AlignSelf(ui.Start).
-					Padding(4).Gap(1).Background(fill).Radius(8).Clip().Children(func() {
+					Padding(4).Gap(1).Background(fill).Radius(10).Clip().Children(func() {
 					if rows == 0 {
 						ui.Text(c, "还没有记录").FontSize(12).TextColor(textSoft).Padding(8, 8)
 						return
@@ -2035,7 +2034,7 @@ func (a *app) historyDialog(c *ui.Context) {
 								ui.Text(c, record.Title).FontSize(12).
 									TextColor(titleColor).MaxLines(1)
 								ui.Textf(c, "%s · %s", record.ProgressLabel(), record.UpdatedAt.Format("01-02")).
-									FontSize(11).TextColor(metaColor).FontFeatures("tnum")
+									FontSize(12).TextColor(metaColor).FontFeatures("tnum")
 							})
 						})
 					}).Grow(1).MinHeight(0)
@@ -2063,7 +2062,7 @@ func (a *app) historyDialog(c *ui.Context) {
 								ui.Text(c, summary.Author).FontSize(12).TextColor(textSoft).MaxLines(2)
 							}
 							ui.Textf(c, "%s · %s", completeLabelFor(summary.Downloaded, summary.TotalChapters, summary.Format),
-								hostOf(summary.SourceURL)).FontSize(11).TextColor(textSoft).MaxLines(1)
+								hostOf(summary.SourceURL)).FontSize(12).TextColor(textSoft).MaxLines(1)
 						})
 					})
 
@@ -2074,9 +2073,9 @@ func (a *app) historyDialog(c *ui.Context) {
 					})
 
 					ui.Text(c, historyMessageFor(summary.Downloaded, summary.TotalChapters)).
-						FontSize(11).LineHeight(1.6).TextColor(textSoft).MaxLines(2)
+						FontSize(12).LineHeight(1.6).TextColor(textSoft).MaxLines(2)
 					if a.historyError != "" {
-						ui.Text(c, a.historyError).FontSize(11).TextColor(dangerText)
+						ui.Text(c, a.historyError).FontSize(12).TextColor(dangerText)
 					}
 				})
 			})
@@ -2145,7 +2144,7 @@ func historyMessageFor(downloaded, total int) string {
 
 func detailRow(c *ui.Context, title, value string) {
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(11).TextColor(textSoft).Width(30)
+		ui.Text(c, title).FontSize(12).TextColor(textSoft).Width(30)
 		ui.Text(c, value).FontSize(12).TextColor(textMain).Grow(1).FontFeatures("tnum")
 	})
 }

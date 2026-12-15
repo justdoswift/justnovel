@@ -137,7 +137,7 @@ func (a *app) settingsDialog(c *ui.Context) {
 					Background(contentBg).Border(1, separatorStrong)
 			})
 			if a.aiKeyError != "" {
-				ui.Text(c, a.aiKeyError).FontSize(11).TextColor(dangerText).MaxLines(2)
+				ui.Text(c, a.aiKeyError).FontSize(12).TextColor(dangerText).MaxLines(2)
 			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				ui.Button(c, "取消").FontSize(12).Height(28).Padding(0, 12).

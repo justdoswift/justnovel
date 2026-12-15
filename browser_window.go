@@ -363,7 +363,7 @@ func (b *browserWindow) draw(c *ui.Context) {
 				ui.Spinner(c).Size(11, 11).Shrink(0)
 			}
 			if status := panelStatus(state); status != "" {
-				ui.Text(c, status).FontSize(11).TextColor(textFaint).MaxLines(1)
+				ui.Text(c, status).FontSize(12).TextColor(textFaint).MaxLines(1)
 			}
 			if canRead {
 				iconButton(c, iconCatalog, "读取这个目录", textSoft, b.read)
