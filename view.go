@@ -636,7 +636,7 @@ func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
 					// A record the run did not finish opens where it stopped:
 					// the person's next step on it is to carry on, and the
 					// history sheet is where they go for anything else.
-					row := clickableRow(ui.Row(c).Height(44).Gap(10).
+					row := clickableRow(ui.Row(c).Height(44).Padding(0, 10).Gap(10).
 						AlignItems(ui.Center), record.Title, func() { a.openRecord(record) })
 					if row.Hovered() {
 						row.Background(fill)
@@ -717,7 +717,7 @@ func (a *app) resultsScreen(c *ui.Context) {
 			ui.Column(c).Children(func() {
 				for i, hit := range hits {
 					hit := hit
-					row := clickableRow(ui.Row(c).Height(48).Gap(10).
+					row := clickableRow(ui.Row(c).Height(48).Padding(0, 10).Gap(10).
 						AlignItems(ui.Center), "打开 "+hit.Title, func() { a.session.pickHit(hit) })
 					if row.Hovered() {
 						row.Background(fill)
