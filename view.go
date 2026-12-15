@@ -1405,6 +1405,13 @@ func (a *app) moreMenu(c *ui.Context) {
 				a.pendingStop = true
 			}
 		}
+		if s.RecordID() != "" && s.phase != PhaseBuilding {
+			m.Separator()
+			if m.Item("删除下载记录").Danger().Chosen() {
+				a.pendingDeleteCurrent = true
+				a.pendingDelete = true
+			}
+		}
 	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 }
 
@@ -2095,6 +2102,7 @@ func (a *app) historyDialog(c *ui.Context) {
 				}
 				remove.Transition(hoverTransition)
 				if remove.Clicked() {
+					a.pendingDeleteCurrent = false
 					a.pendingDelete = true
 				}
 
@@ -2156,14 +2164,26 @@ func (a *app) stopAlert(c *ui.Context) {
 }
 
 func (a *app) deleteAlert(c *ui.Context) {
+	message := "这会删除应用内保存的历史快照，不会删除你已经导出的本地 EPUB 文件。"
+	if a.pendingDeleteCurrent {
+		message = "当前下载会先停止，应用内保存的章节快照和下载记录会被删除；不会删除你已经导出的本地 EPUB 文件。"
+	}
 	a.alert(c, &a.pendingDelete,
-		"删除这条历史记录？",
-		"这会删除应用内保存的历史快照，不会删除你已经导出的本地 EPUB 文件。",
+		"删除这条下载记录？",
+		message,
 		func() {
-			alertButton(c, "取消", textMain, false, func() { a.pendingDelete = false })
-			alertButton(c, "删除", dangerText, true, func() {
-				a.deleteHistory()
+			alertButton(c, "取消", textMain, false, func() {
 				a.pendingDelete = false
+				a.pendingDeleteCurrent = false
+			})
+			alertButton(c, "删除", dangerText, true, func() {
+				if a.pendingDeleteCurrent {
+					a.deleteCurrentHistory()
+				} else {
+					a.deleteHistory()
+				}
+				a.pendingDelete = false
+				a.pendingDeleteCurrent = false
 			})
 		})
 }

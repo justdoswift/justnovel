@@ -54,6 +54,9 @@ type app struct {
 	historyCoverID string
 	historyError   string
 	pendingDelete  bool
+	// pendingDeleteCurrent marks the confirmation as removing the record the
+	// open book belongs to, rather than the row selected in the history sheet.
+	pendingDeleteCurrent bool
 
 	// chapterEditing reveals each row's delete action; chapterState is the
 	// list's scroll position.
@@ -415,6 +418,36 @@ func (a *app) deleteHistory() {
 	}
 	a.selectHistory(a.selectedID)
 	a.pendingDelete = false
+	a.pendingDeleteCurrent = false
+}
+
+// deleteCurrentHistory removes the record the open book belongs to. Any run
+// still writing that record is stopped first, and the window returns to the
+// shelf because the book it was showing no longer has a record to reopen.
+func (a *app) deleteCurrentHistory() {
+	id := a.session.RecordID()
+	if id == "" {
+		a.pendingDeleteCurrent = false
+		return
+	}
+	if a.session.Phase() == PhaseDownloading {
+		a.session.stopDownload()
+	}
+	if err := a.history.Delete(id); err != nil {
+		a.historyError = "删除历史记录失败：" + err.Error()
+		a.pendingDeleteCurrent = false
+		return
+	}
+	a.session.Back()
+	a.resetBookView()
+	a.historyList = a.history.List()
+	a.selectedID = ""
+	if len(a.historyList) > 0 {
+		a.selectedID = a.historyList[0].ID
+	}
+	a.selectHistory(a.selectedID)
+	a.pendingDelete = false
+	a.pendingDeleteCurrent = false
 }
 
 // recentRecords is the short list the empty screen shows.

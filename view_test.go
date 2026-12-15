@@ -330,6 +330,52 @@ func TestDeletingHistoryAsksFirst(t *testing.T) {
 	}
 }
 
+// TestDeletingCurrentDownloadRecordFromMenu checks the open book's more menu
+// can remove its saved record, after confirmation, and leaves the book screen.
+func TestDeletingCurrentDownloadRecordFromMenu(t *testing.T) {
+	a := testApp(t)
+	record := HistoryRecord{
+		Title: "一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/",
+		TotalChapters: 2,
+		Chapters:      []Chapter{{Title: "第一章", Order: 1, PlainText: "正文"}},
+		Catalog: []ChapterRef{
+			{Title: "第一章", Order: 1},
+			{Title: "第二章", Order: 2},
+		},
+		ReadChapters: 1,
+		Unfinished:   true,
+		Source:       SourceShuba69,
+	}
+	if _, err := a.history.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	a.openRecord(a.history.List()[0])
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("删除下载记录"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.pendingDelete || !a.pendingDeleteCurrent {
+		t.Fatal("the menu delete did not ask for confirmation")
+	}
+	if a.history.Count() != 1 {
+		t.Fatal("the record was deleted before it was confirmed")
+	}
+	if err := tt.Click("删除"); err != nil {
+		t.Fatal(err)
+	}
+	if a.history.Count() != 0 {
+		t.Fatal("the record was not deleted after confirmation")
+	}
+	if a.session.Catalog() != nil || a.session.Phase() != PhaseIdle {
+		t.Fatalf("after deleting the record the window should return to the shelf; phase = %v", a.session.Phase())
+	}
+}
+
 // hasLabel reports whether the window shows an element labeled or showing
 // label, whole: Find matches exactly, unlike HasText, which would also match
 // the empty screen's "打开浏览器".

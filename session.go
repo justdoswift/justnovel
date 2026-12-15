@@ -257,6 +257,14 @@ func (s *Session) Next() int {
 	return s.next
 }
 
+// RecordID is the history record the open book is saved under, empty before
+// the first chapter is kept.
+func (s *Session) RecordID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recordID
+}
+
 // LastSaved is the path of the last EPUB written.
 func (s *Session) LastSaved() string {
 	s.mu.Lock()
