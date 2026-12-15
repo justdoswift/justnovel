@@ -28,6 +28,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		var history *History
+		var aiSettingsPath string
 		if data, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			// The app was called JustNovel until a rename: the histories and
 			// books of that name are brought over before anything reads the
@@ -36,15 +37,14 @@ func main() {
 				log.Printf("adopt the data of the app's former name: %v", err)
 			}
 			history = NewHistory(filepath.Join(data, "history"))
+			aiSettingsPath = filepath.Join(data, "ai.json")
 		}
-
-		mygo.App.SetMenu(mainMenu())
 
 		// The window is built before the session, because the session needs
 		// the window to post its updates through. The view is not called until
 		// the window draws, by which point both are set.
-		//
-		window := &app{history: history}
+		window := &app{history: history, aiSettingsPath: aiSettingsPath}
+		window.aiSettings = loadAISettings(aiSettingsPath)
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Just Novel",
 			Width:     1180,
@@ -64,6 +64,7 @@ func main() {
 			Content:         ui.View(window.view),
 		})
 		window.win = win
+		mygo.App.SetMenu(mainMenu(window))
 
 		source := SourceFor(SourceShuba69)
 		panel := newBrowserPanel(source)
@@ -129,12 +130,16 @@ func main() {
 	}
 }
 
-// mainMenu is the app menu: about, check for updates, hide, quit. The update
-// item opens the same window the background check does.
-func mainMenu() *mygo.Menu {
+// mainMenu is the app menu: settings, about, check for updates, hide, quit.
+// The update item opens the same window the background check does.
+func mainMenu(window *app) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Just Novel", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
+			{Label: "设置…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) {
+				window.win.Update(window.openSettings)
+			}},
+			mygo.Separator(),
 			updater.MenuItem(),
 			mygo.Separator(),
 			{Role: mygo.RoleHide},

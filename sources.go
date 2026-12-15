@@ -82,9 +82,10 @@ var Sources = []Source{
 		NormalizeCatalog: shuba69CatalogURL,
 		SearchURL:        shuba69SearchURL,
 		ParseSearch:      parseShuba69Search,
-		// A result is a row of the site's results table; its homepage,
-		// which is what it answers when the endpoint is broken, has none.
-		SearchMarkers: []string{"<tr"},
+		// A result page carries the results table or the current card list;
+		// its homepage, which is what a broken endpoint answers with, has
+		// neither.
+		SearchMarkers: []string{"<tr", "newbox"},
 	},
 	{
 		Kind:                  SourcePiaotian,
@@ -136,7 +137,7 @@ var Sources = []Source{
 		ShortName:        "笔趣阁",
 		Placeholder:      "粘贴书籍页地址",
 		Example:          "https://www.biquge.wiki/book/200243/",
-		IdleDetail:       "粘贴 biquge.wiki 的书籍页或阅读页，回车打开目录；站内搜索请用浏览器窗口。",
+		IdleDetail:       "粘贴 biquge.wiki 的书籍页或阅读页，回车打开目录；输入书名可以直接搜。",
 		InvalidText:      "请输入 biquge.wiki 的书籍页或阅读页链接。",
 		SessionTitle:     "biquge.wiki 会话",
 		HomeURL:          "https://www.biquge.wiki/",
@@ -148,6 +149,7 @@ var Sources = []Source{
 		ChapterDelayMin:  500 * time.Millisecond,
 		ChapterDelayMax:  1200 * time.Millisecond,
 		NormalizeCatalog: biqugeWikiCatalogURL,
+		SearchURL:        biqugeWikiSearchURL,
 	},
 }
 

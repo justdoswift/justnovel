@@ -369,3 +369,24 @@ func TestShuba69CatalogDropsTheSecondCopyOfAChapter(t *testing.T) {
 		t.Errorf("the last chapter = %q, a real chapter was dropped", got)
 	}
 }
+
+func TestShuba69CatalogListsNewestFirstInReadingOrder(t *testing.T) {
+	base := mustURL(t, "https://www.69shuba.com/book/90028/")
+	page := `<html><head><title>一本书</title></head><body>
+		<a href="https://www.69shuba.com/txt/90028/3">第3章 入门</a>
+		<a href="https://www.69shuba.com/txt/90028/2">第2章 敲门</a>
+		<a href="https://www.69shuba.com/txt/90028/1">第1章 夜路</a>
+	</body></html>`
+	catalog, err := shuba69Adapter{}.ParseCatalog(page, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Chapters) != 3 {
+		t.Fatalf("chapters = %d, want 3", len(catalog.Chapters))
+	}
+	for i, title := range []string{"第1章 夜路", "第2章 敲门", "第3章 入门"} {
+		if catalog.Chapters[i].Title != title || catalog.Chapters[i].Order != i+1 {
+			t.Errorf("chapter %d = %+v, want %q order %d", i, catalog.Chapters[i], title, i+1)
+		}
+	}
+}

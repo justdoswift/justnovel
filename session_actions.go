@@ -617,8 +617,8 @@ func (s *Session) searchThroughBrowserLocked(query string, op uint64) {
 	s.panelSearch = true
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("在浏览器里搜索「%s」…", query), "")
 	s.panel.OnLoaded(func() { s.readSearchResults(op) })
-	if s.source.Kind == SourceSto9 {
-		s.panel.Open("https://sto9.com/")
+	if s.source.Kind == SourceSto9 || s.source.Kind == SourceShuba69 {
+		s.panel.Open(s.source.HomeURL)
 		s.panel.SubmitSearchAfterLoad(query)
 	} else {
 		s.panel.Open(s.source.searchURL(query))

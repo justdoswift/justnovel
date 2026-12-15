@@ -71,7 +71,6 @@ var (
 	selection       = ui.RGBA(0, 122, 255, 0.12)
 	selectionStrong = ui.RGBA(0, 122, 255, 0.18)
 	progressBg      = ui.RGBA(0, 0, 0, 0.08)
-	sheetShadow     = ui.RGBA(30, 41, 59, 0.18)
 )
 
 var theme = func() *ui.Theme {
@@ -109,6 +108,7 @@ var theme = func() *ui.Theme {
 // One stroke weight, round caps, drawn on a 16 grid — the whole icon set.
 var (
 	iconCheck   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.6 6.6 12 12.8 4.6"/></svg>`))
+	iconTick    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.4 6.7 11.5 12.5 4.9"/></svg>`))
 	iconRetry   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.8v3.4h-3.4"/></svg>`))
 	iconSwap    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h9M9 2.8l2.7 2.7L9 8.2"/><path d="M13.5 10.5h-9M7 7.8l-2.7 2.7L7 13.2"/></svg>`))
 	iconWarn    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4 14.6 13H1.4L8 2.4z"/><path d="M8 6.6v3.2"/><path d="M8 11.4h.01"/></svg>`))
@@ -125,7 +125,9 @@ var (
 	iconSkip    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 3.8 8.6 8l-5.2 4.2V3.8z"/><path d="M12 3.6v8.8"/></svg>`))
 	iconFolder  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.9 12.2V4.4c0-.5.4-.9.9-.9h3.1l1.4 1.7h5.8c.5 0 .9.4.9.9v6.1c0 .5-.4.9-.9.9H2.8a.9.9 0 0 1-.9-.9z"/></svg>`))
 	iconExport  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.6v7.2"/><path d="M5.2 7.2 8 10l2.8-2.8"/><path d="M2.8 11.4v1.2c0 .5.4.9.9.9h8.6c.5 0 .9-.4.9-.9v-1.2"/></svg>`))
+	iconSparkle = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 9.5 6.5 13.8 8 9.5 9.5 8 13.8 6.5 9.5 2.2 8 6.5 6.5 8 2.2z"/></svg>`))
 	iconCatalog = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 4.2h9.2"/><path d="M3.4 8h9.2"/><path d="M3.4 11.8h5.6"/></svg>`))
+	iconTrash   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h10"/><path d="M6.2 5V3.6c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7V5"/><path d="M4.4 5l.6 7.1c0 .5.4.9.9.9h4.2c.5 0 .9-.4.9-.9L11.6 5"/><path d="M6.7 7.2v3.6M9.3 7.2v3.6"/></svg>`))
 )
 
 // view draws the window: the library on the left, the work on the right, as
@@ -149,9 +151,10 @@ func (a *app) view(c *ui.Context) {
 
 	a.exportDialog(c)
 	a.historyDialog(c)
-	a.chaptersDialog(c)
 	a.stopAlert(c)
 	a.deleteAlert(c)
+	a.settingsDialog(c)
+	a.chapterReaderDialog(c)
 }
 
 // toolbar is the window's one row of furniture: the back arrow while a book or
@@ -231,6 +234,19 @@ func (a *app) backAvailable() bool {
 // is in flight keeps going, and its outcome is on the shelf when it is done.
 func (a *app) goBack() {
 	a.session.Back()
+	a.resetBookView()
+}
+
+// resetBookView clears the window state that belongs to one book's screen:
+// its edit mode, its scroll position and any AI review marks.
+func (a *app) resetBookView() {
+	a.chapterEditing = false
+	a.readerOpen = false
+	a.readerOrder = 0
+	a.chapterState = ui.ListState{}
+	a.aiSuggestions = nil
+	a.aiNoticed = false
+	a.aiError = ""
 }
 
 // toolbarTitle is the window's subject: the book's name and the line that says
@@ -275,7 +291,8 @@ func (a *app) seal(c *ui.Context, size float32) {
 
 // sheetOpen reports whether any modal sheet is up.
 func (a *app) sheetOpen() bool {
-	return a.showExport || a.showHistory || a.showChapters || a.pendingStop || a.pendingDelete
+	return a.showExport || a.showHistory || a.pendingStop || a.pendingDelete ||
+		a.showSettings || a.readerOpen
 }
 
 // screenTitle names what the window is showing: the book, the search, or the
@@ -376,6 +393,17 @@ var screenTransition = ui.ElementTransition{
 // two. A fill that switched on read as a hard cut next to a page that moves,
 // and the pointer crossing a table of rows flashed as a strobe.
 var hoverTransition = ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond}
+
+// editControlTransition shows and hides the controls edit mode adds without
+// moving the row: the slots they sit in stay in place, so the title and the
+// time never jump when the pencil is pressed.
+var editControlTransition = ui.ElementTransition{
+	Duration:     160 * time.Millisecond,
+	ExitDuration: 120 * time.Millisecond,
+	Colors:       true,
+	Enter:        &ui.Motion{Opacity: 0, Scale: 0.8},
+	Exit:         &ui.Motion{Opacity: 0, Scale: 0.8},
+}
 
 // bookRowTransition is how one row of a list of books arrives, and how it
 // answers the pointer: a short step up as it lands, each row a moment after
@@ -728,12 +756,191 @@ func (a *app) bookScreen(c *ui.Context) {
 			a.catalogHead(c, catalog)
 		}
 
-		// One hairline separates the instrument from its record, as the log
-		// is a record of what the numbers above it count.
+		// One hairline separates the instrument from what lies under it: the
+		// chapter list once there are chapters to edit, otherwise the log.
 		ui.Box(c).Height(1).Shrink(0).Background(separator)
 
-		a.logTable(c)
+		if len(a.session.Chapters()) > 0 {
+			a.bookBody(c)
+		} else {
+			a.logTable(c)
+		}
 	})
+}
+
+// bookBody is the book's working area once chapters have landed: the one
+// chapter list, where chapters are kept or left out, opened to read, and AI
+// marks are read. It stays the same screen while a run is downloading or
+// continuing, so resuming never swaps the page out from under the person.
+func (a *app) bookBody(c *ui.Context) {
+	chapters := a.session.Chapters()
+	excluded := a.session.Excluded()
+	busy := a.session.Busy()
+	included := 0
+	for _, chapter := range chapters {
+		if !excluded[chapter.Order] {
+			included++
+		}
+	}
+
+	ui.Row(c).Height(40).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, "章节").FontSize(13).FontWeight(600).TextColor(textMain).Shrink(0)
+		ui.Spacer(c)
+		ui.Textf(c, "导出 %d / %d 章", included, len(chapters)).FontSize(11).
+			TextColor(textSoft).FontFeatures("tnum").Shrink(0)
+		label, color := "编辑", textSoft
+		if a.chapterEditing {
+			label, color = "完成", accentText
+		}
+		edit := ui.Button(c, label).FontSize(12).Height(24).Padding(0, 9).Radius(6).
+			Background(ui.Transparent).Border(0, ui.Transparent).TextColor(color).Disabled(busy)
+		if edit.Hovered() {
+			edit.Background(fill)
+		}
+		edit.Transition(hoverTransition)
+		edit.OnClick(func() { a.chapterEditing = !a.chapterEditing })
+	})
+
+	a.chapterList(c)
+}
+
+// chapterList is the book's chapters, in reading order: each row can be
+// ticked in or out of the export, deleted while editing, and shows what the
+// AI review said about it. It fills whatever height the header above leaves.
+func (a *app) chapterList(c *ui.Context) {
+	chapters := a.session.Chapters()
+	excluded := a.session.Excluded()
+	busy := a.session.Busy()
+	suggested := make(map[int]aiSuggestion, len(a.aiSuggestions))
+	for _, s := range a.aiSuggestions {
+		suggested[s.Order] = s
+	}
+
+	if len(a.aiSuggestions) > 0 || a.aiNoticed {
+		a.aiNoticeBar(c)
+	}
+
+	ui.List(c, &a.chapterState, len(chapters), func(i int) {
+		chapter := chapters[i]
+		on := !excluded[chapter.Order]
+		row := clickableRow(ui.Row(c).Padding(7, 0).Gap(10).AlignItems(ui.Center),
+			"查看 "+chapter.Title, func() { a.openChapter(chapter.Order) })
+		if row.Hovered() {
+			row.Background(fill)
+		}
+		row.Transition(hoverTransition)
+		row.Children(func() {
+			// The tick lives in the gutter outside the chapter column: the
+			// title starts on the same line as the 章节 heading, and the slot
+			// stays in place so edit mode never shifts the row.
+			ui.Box(c).Width(18).Height(18).Shrink(0).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				if !a.chapterEditing {
+					return
+				}
+				toggle := ui.Button(c, "").Label("导出 "+chapter.Title).
+					Width(18).Height(18).Padding(0).Shrink(0).
+					AlignItems(ui.Center).Justify(ui.Center).
+					Background(ui.Transparent).Border(0, ui.Transparent).
+					Role(ui.RoleCheckBox).Checked(on).Cursor(ui.CursorPointer).Disabled(busy).
+					Transition(editControlTransition)
+				if toggle.Clicked() {
+					a.session.toggleChapter(chapter.Order)
+				}
+				toggle.Children(func() {
+					box := ui.Box(c).Size(15, 15).Radius(4).Border(1.5, separatorStrong)
+					if toggle.Hovered() && !busy {
+						box.Border(1.5, accent)
+					}
+					if on {
+						box.Background(accent).Border(1.5, accent)
+						box.Children(func() {
+							ui.Icon(c, iconTick).Size(11, 11).TextColor(accentInk)
+						})
+					}
+				})
+			})
+			titleColor := textMain
+			if !on {
+				titleColor = textFaint
+			}
+			if s, ok := suggested[chapter.Order]; ok {
+				detail := "AI 建议排除 · " + aiKindLabel(s.Kind)
+				if s.Reason != "" {
+					detail += " · " + s.Reason
+				}
+				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, chapter.Title).FontSize(12).TextColor(titleColor).
+						MaxLines(1).Tooltip(chapter.Title)
+					ui.Text(c, detail).FontSize(11).TextColor(warningText).
+						MaxLines(1).Tooltip(detail)
+				})
+			} else {
+				ui.Text(c, chapter.Title).FontSize(12).TextColor(titleColor).Grow(1).
+					MaxLines(1).Tooltip(chapter.Title)
+			}
+			// Time sits at the content's right edge, and the delete action
+			// lives in the right gutter after it, fading in with edit mode.
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				took := chapterDuration(chapter)
+				ui.Text(c, took).FontSize(11).TextColor(textFaint).Width(58).
+					TextAlign(ui.End).FontFeatures("tnum").Shrink(0).
+					Tooltip("下载耗时 " + took)
+				ui.Box(c).Width(24).Height(24).Shrink(0).
+					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					if !a.chapterEditing {
+						return
+					}
+					remove := ui.Button(c, "").Label("删掉 "+chapter.Title).
+						Width(24).Height(24).Padding(0).Radius(12).
+						AlignItems(ui.Center).Justify(ui.Center).
+						Background(fill).Border(0, ui.Transparent).
+						Tooltip("删掉").Cursor(ui.CursorPointer).Disabled(busy).
+						Transition(editControlTransition)
+					color := textSoft
+					if remove.Hovered() {
+						remove.Background(ui.RGBA(190, 45, 40, 0.12))
+						color = dangerText
+					}
+					remove.Children(func() {
+						ui.Icon(c, iconTrash).Size(14, 14).TextColor(color)
+					})
+					if remove.Clicked() {
+						a.session.removeChapter(chapter.Order)
+					}
+				})
+			})
+		})
+	}).Margin(0, -28, 0, -28).Grow(1).MinHeight(0)
+}
+
+// aiNoticeBar is the review's answer, in the chapter list itself: what it
+// suggested, and the two ways to undo it without leaving the page.
+func (a *app) aiNoticeBar(c *ui.Context) {
+	count := len(a.aiSuggestions)
+	text := fmt.Sprintf("AI 建议排除 %d 章，已自动取消勾选，可直接改回。", count)
+	if count == 0 {
+		text = "AI 没有发现重复或非正文的章节。"
+	}
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(8).
+		Background(fill).Children(func() {
+		ui.Icon(c, iconSparkle).Size(13, 13).TextColor(accent).Shrink(0)
+		ui.Text(c, text).FontSize(12).TextColor(textMain).Grow(1).MaxLines(2)
+		quiet := func(label string, action func()) {
+			b := ui.Button(c, label).FontSize(11).Height(24).Padding(0, 8).Radius(6).
+				Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
+			if b.Hovered() {
+				b.Background(contentBg)
+			}
+			b.Transition(hoverTransition)
+			b.OnClick(action)
+		}
+		if count > 0 {
+			quiet("全部恢复", a.restoreAISuggestions)
+		}
+		quiet("关闭", a.dismissAISuggestions)
+	})
+	ui.Box(c).Height(8).Shrink(0)
 }
 
 // metric is the run's instrument: a huge tabular count beside a huge
@@ -887,9 +1094,32 @@ func (a *app) catalogHead(c *ui.Context, catalog *BookCatalog) {
 			}
 		})
 		ui.Box(c).Height(12).Shrink(0)
-		ui.Text(c, a.session.Message()).FontSize(12).TextColor(textSoft).
-			MaxLines(2).LineHeight(1.5)
+		if latest := latestChapterTitle(catalog.Chapters); latest != "" {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, "最新一章").FontSize(12).TextColor(textSoft).Shrink(0)
+				ui.Text(c, latest).FontSize(12).TextColor(textMain).Grow(1).
+					MaxLines(1).Tooltip(latest)
+			})
+		} else {
+			ui.Text(c, a.session.Message()).FontSize(12).TextColor(textSoft).
+				MaxLines(2).LineHeight(1.5)
+		}
 	})
+}
+
+// latestChapterTitle is the title of the book's newest chapter: the last one
+// in its table of contents.
+func latestChapterTitle(chapters []ChapterRef) string {
+	if len(chapters) == 0 {
+		return ""
+	}
+	latest := chapters[0]
+	for _, chapter := range chapters[1:] {
+		if chapter.Order >= latest.Order {
+			latest = chapter
+		}
+	}
+	return latest.Title
 }
 
 // browserOpen reports whether the site's page is on screen in its own window.
@@ -1160,12 +1390,6 @@ func (a *app) moreMenu(c *ui.Context) {
 				s.Redownload()
 			}
 		}
-		if len(s.Chapters()) > 0 {
-			if m.Item("查看已下载章节").Chosen() {
-				a.editChapters = false
-				a.showChapters = true
-			}
-		}
 		if s.CanExport() && !s.CanStart() && s.phase != PhaseFinished {
 			if m.Item("导出当前内容").Chosen() {
 				a.openExportDialog()
@@ -1239,10 +1463,20 @@ func (a *app) footer(c *ui.Context) {
 				case s.CanStart():
 					iconButton(c, iconPlay, "开始下载", accent, s.startDownload)
 				case s.phase == PhaseFinished && len(s.Chapters()) > 0:
+					aiColor := textSoft
+					if a.aiBusy {
+						aiColor = accent
+					}
+					iconButton(c, iconSparkle, a.aiActionLabel(), aiColor, a.startAIScreen)
 					iconButton(c, iconRetry, "重新下载", textSoft, s.Redownload)
 					iconButton(c, iconFolder, "打开文件夹", textSoft, a.revealSaved)
 					iconButton(c, iconExport, "再导出一份", accent, a.openExportDialog)
 				case s.CanExport():
+					aiColor := textSoft
+					if a.aiBusy {
+						aiColor = accent
+					}
+					iconButton(c, iconSparkle, a.aiActionLabel(), aiColor, a.startAIScreen)
 					iconButton(c, iconExport, "导出已下载", textSoft, a.openExportDialog)
 					if s.CanStart() {
 						iconButton(c, iconPlay, "开始下载", accent, s.startDownload)
@@ -1288,6 +1522,22 @@ func (a *app) footerNeeded() bool {
 // the corner made the footer read as a second, smaller report of the same run.
 func (a *app) footerStatus(c *ui.Context) {
 	s := a.session
+
+	if a.aiBusy {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconSparkle).Size(13, 13).TextColor(accent).Shrink(0)
+			ui.Textf(c, "AI 整理中 %d/%d。", a.aiDone, a.aiTotal).FontSize(12).
+				TextColor(textSoft).FontFeatures("tnum")
+		})
+		return
+	}
+	if a.aiError != "" {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconError).Size(13, 13).TextColor(dangerText).Shrink(0)
+			ui.Text(c, a.aiError).FontSize(12).TextColor(dangerText).MaxLines(1)
+		})
+		return
+	}
 
 	if left := s.WaitLeft(); left > 0 {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -1442,31 +1692,6 @@ func (a *app) etaLabel(snap *Progress) string {
 	return shortDuration(per * time.Duration(left))
 }
 
-// sheet lays a dialog out as a macOS sheet: attached to the toolbar's bottom
-// edge, centred, over the window's own content with no dimming, rounded only
-// at the bottom and shadowed only where it hangs free.
-func (a *app) sheet(c *ui.Context, open *bool, fn func()) {
-	ui.DialogBase(c, open, func(backdrop, sheet ui.Element) {
-		// A sheet slides out from under the toolbar, the way the system's do,
-		// and goes back the same way: it is attached at the top, so only its
-		// own height moves.
-		sheet.Transition(sheetTransition)
-		// The sheet's flat top edge sits exactly on the chrome's hairline, so
-		// it reads as sliding out from under the toolbar rather than as a
-		// card floating in the middle of the window.
-		backdrop.Background(ui.Transparent).
-			Justify(ui.Start).AlignItems(ui.Center).
-			Padding(toolbarHeight+1, 16, 0, 16)
-		// A sheet covers lists and logs, so it is an opaque reading surface:
-		// glass here would let the text behind ghost through the form. The
-		// shadow falls downward alone, the way the system's sheets cast it,
-		// because the top edge is attached and cannot cast one.
-		sheet.Background(contentBg).Padding(22, 24, 20, 24).Radius(0, 0, 14, 14).
-			Shadow(0, 21, 40, -12, sheetShadow)
-		fn()
-	})
-}
-
 // card lays a dialog out as a card in the middle of the window over a dimmed
 // backdrop, which is what a window of this app's kind does with a panel of
 // reading: a sheet hanging under the toolbar reads as part of the chrome until
@@ -1554,16 +1779,10 @@ var logRowTransition = ui.ElementTransition{
 	Exit:      &ui.Motion{Opacity: 0},
 }
 
-// sheetTransition, cardTransition and backdropTransition are how the two kinds
-// of dialog come and go: a sheet by its own height from under the toolbar, a
+// cardTransition and backdropTransition are how a dialog comes and goes: a
 // question by a small scale and a fade from the middle, and the dimming under
 // it by a fade alone.
 var (
-	sheetTransition = ui.ElementTransition{
-		Animation: &ui.Snappy,
-		Enter:     &ui.Motion{Opacity: 1, YPercent: -100},
-		Exit:      &ui.Motion{Opacity: 1, YPercent: -100},
-	}
 	cardTransition = ui.ElementTransition{
 		Animation: &ui.Snappy,
 		Enter:     &ui.Motion{Opacity: 0, Scale: 0.94},
@@ -1576,7 +1795,7 @@ var (
 	}
 )
 
-// sheetTitle is the one heading every sheet starts with.
+// sheetTitle is the one heading every dialog starts with.
 func sheetTitle(c *ui.Context, title, subtitle string) {
 	ui.Column(c).Gap(4).Children(func() {
 		ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(textMain)
@@ -1616,34 +1835,48 @@ func firstRune(title string) string {
 }
 
 func (a *app) exportDialog(c *ui.Context) {
-	a.sheet(c, &a.showExport, func() {
-		ui.Column(c).Width(520).Gap(18).Children(func() {
-			if a.exportFormat == "" {
-				a.exportFormat = ParseExportFormat(string(a.draft.Format)).Name()
+	formats := []string{FormatEPUB.Name(), FormatTXT.Name(), FormatAZW3.Name()}
+	if a.exportFormatIndex < 0 || a.exportFormatIndex >= len(formats) {
+		a.exportFormatIndex = 0
+		for i, name := range formats {
+			if name == a.exportFormat {
+				a.exportFormatIndex = i
 			}
-			isTXT := a.exportFormat == FormatTXT.Name()
-			note := "作者、首页说明和封面会写进 EPUB 的首页。"
-			switch a.exportFormat {
-			case FormatTXT.Name():
-				note = "TXT 是一个纯文本文件：书名、作者在前，之后一章一章排下去。"
-			case FormatAZW3.Name():
-				note = "AZW3 给 Kindle：会用 Calibre 从 EPUB 转换，需要本机装有 Calibre。"
-			}
+		}
+	}
+	a.exportFormat = formats[a.exportFormatIndex]
+	isTXT := a.exportFormat == FormatTXT.Name()
+	note := "作者、首页说明和封面会写进 EPUB 的首页。"
+	switch a.exportFormat {
+	case FormatTXT.Name():
+		note = "TXT 是一个纯文本文件：书名、作者在前，之后一章一章排下去。"
+	case FormatAZW3.Name():
+		note = "AZW3 给 Kindle：会用 Calibre 从 EPUB 转换，需要本机装有 Calibre。"
+	}
+	chapters := a.session.Chapters()
+	excluded := a.session.Excluded()
+	included := 0
+	for _, chapter := range chapters {
+		if !excluded[chapter.Order] {
+			included++
+		}
+	}
+
+	a.card(c, &a.showExport, 560, func() {
+		ui.Column(c).Gap(16).Children(func() {
 			sheetTitle(c, "导出设置", note)
 
-			ui.Row(c).Gap(20).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Grow(1).Gap(12).Children(func() {
-					ui.Column(c).Gap(5).Children(func() {
-						fieldLabel(c, "格式")
-						formats := []string{FormatEPUB.Name(), FormatTXT.Name(), FormatAZW3.Name()}
-						ui.Select(c, &a.exportFormat, formats).FontSize(13).Height(30).Radius(6).
-							Background(contentBg).Border(1, separatorStrong)
-					})
+			ui.Column(c).Gap(5).Children(func() {
+				fieldLabel(c, "格式")
+				ui.Segmented(c, &a.exportFormatIndex, formats...).Label("格式")
+			})
 
+			ui.Row(c).Gap(20).AlignItems(ui.Start).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(12).Children(func() {
 					ui.Column(c).Gap(5).Children(func() {
 						fieldLabel(c, "作者")
 						ui.TextInput(c, &a.draft.Author).Placeholder("作者").PlaceholderColor(textSoft).
-							FontSize(13).Height(30).Padding(0, 9).Radius(6).
+							FontSize(13).Height(32).Padding(0, 9).Radius(6).
 							Background(contentBg).Border(1, separatorStrong)
 					})
 
@@ -1659,9 +1892,7 @@ func (a *app) exportDialog(c *ui.Context) {
 							if a.exportFont == "" {
 								a.exportFont = a.draft.BodyFont.DisplayName()
 							}
-							// The same field treatment as the text inputs: a
-							// bordered surface, not a borderless gray slab.
-							ui.Select(c, &a.exportFont, fonts).FontSize(13).Height(30).Radius(6).
+							ui.Select(c, &a.exportFont, fonts).FontSize(13).Height(32).Radius(6).
 								Background(contentBg).Border(1, separatorStrong)
 						})
 
@@ -1669,7 +1900,7 @@ func (a *app) exportDialog(c *ui.Context) {
 							fieldLabel(c, "首页说明")
 							ui.TextInput(c, &a.draft.FrontText).Placeholder(defaultFrontPageBodyText).
 								PlaceholderColor(textSoft).
-								Multiline(true).MinHeight(72).FontSize(13).Padding(8, 9).
+								Multiline(true).MinHeight(76).FontSize(13).Padding(8, 9).
 								Radius(6).Background(contentBg).Border(1, separatorStrong)
 						})
 					}
@@ -1681,7 +1912,7 @@ func (a *app) exportDialog(c *ui.Context) {
 					ui.Column(c).Width(120).Gap(8).Children(func() {
 						fieldLabel(c, "封面")
 						if a.coverPreview != nil {
-							ui.Image(c, a.coverPreview).Size(120, 160).Radius(6).Border(1, separator)
+							ui.Image(c, a.coverPreview).Size(120, 160).Radius(8).Border(1, separatorStrong)
 						} else {
 							typeCover(c, a.draft.Title, 120, 160, 44, separatorStrong, "未选择封面")
 						}
@@ -1689,9 +1920,9 @@ func (a *app) exportDialog(c *ui.Context) {
 						if len(a.draft.CoverImage) > 0 {
 							label = "更换封面"
 						}
-						ui.Button(c, label).FontSize(11).Height(26).OnClick(a.importCover)
+						ui.Button(c, label).FontSize(11).Height(26).Radius(6).OnClick(a.importCover)
 						if len(a.draft.CoverImage) > 0 {
-							remove := ui.Button(c, "移除封面").FontSize(11).Height(26).
+							remove := ui.Button(c, "移除封面").FontSize(11).Height(26).Radius(6).
 								Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
 							if remove.Hovered() {
 								remove.Background(fill)
@@ -1705,108 +1936,21 @@ func (a *app) exportDialog(c *ui.Context) {
 
 			ui.Divider(c).Background(separator)
 
-			a.exportChapterPicker(c)
-
-			ui.Divider(c).Background(separator)
-
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").FontSize(12).Height(28).Padding(0, 12).
-					OnClick(func() { a.showExport = false })
-				ui.PrimaryButton(c, "导出 "+a.exportFormat).FontSize(12).Height(28).Padding(0, 12).Radius(14).
-					OnClick(a.confirmExport)
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Textf(c, "将导出 %d 章", included).FontSize(11).
+					TextColor(textSoft).FontFeatures("tnum")
+				ui.Spacer(c)
+				cancel := ui.Button(c, "取消").FontSize(12).Height(30).Padding(0, 12).Radius(8).
+					Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textMain)
+				if cancel.Hovered() {
+					cancel.Background(fill)
+				}
+				cancel.Transition(hoverTransition)
+				cancel.OnClick(func() { a.showExport = false })
+				ui.PrimaryButton(c, "导出 "+a.exportFormat).FontSize(12).Height(30).
+					Padding(0, 14).Radius(15).OnClick(a.confirmExport)
 			})
 		})
-	})
-}
-
-// exportChapterPicker is the list of chapters the export will contain.
-//
-// A book read from a site carries what the site put in its catalog as well as
-// the story: a notice that a new book is out, a chapter of another work. This
-// is where those are left out, by unchecking them, without deleting anything
-// that was downloaded.
-func (a *app) exportChapterPicker(c *ui.Context) {
-	chapters := a.session.Chapters()
-	if len(chapters) == 0 {
-		return
-	}
-	if a.exportPick == nil {
-		a.exportPick = map[int]bool{}
-		for _, chapter := range chapters {
-			a.exportPick[chapter.Order] = true
-		}
-		for _, order := range a.draft.Excluded {
-			a.exportPick[order] = false
-		}
-	}
-
-	selected := 0
-	for _, chapter := range chapters {
-		if a.exportPick[chapter.Order] {
-			selected++
-		}
-	}
-
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			fieldLabel(c, "章节")
-			ui.Textf(c, "%d / %d 章", selected, len(chapters)).FontSize(11).
-				TextColor(textFaint).FontFeatures("tnum").Padding(0, 8)
-			ui.Spacer(c)
-			all := selected == len(chapters)
-			label := "全不选"
-			if all {
-				label = "全不选"
-			} else {
-				label = "全选"
-			}
-			button := ui.Button(c, label).FontSize(11).Height(24).Padding(0, 8).
-				Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft)
-			if button.Hovered() {
-				button.Background(fill)
-			}
-			button.Transition(hoverTransition)
-			button.OnClick(func() {
-				for _, chapter := range chapters {
-					a.exportPick[chapter.Order] = !all
-				}
-			})
-		})
-
-		height := float32(min(len(chapters), 6) * 28)
-		ui.List(c, &a.exportList, len(chapters), func(i int) {
-			chapter := chapters[i]
-			on := a.exportPick[chapter.Order]
-			row := ui.Row(c).Height(28).Padding(0, 4).Gap(10).AlignItems(ui.Center).
-				Focusable().Role(ui.RoleCheckBox).Label(chapter.Title).
-				Cursor(ui.CursorPointer).Checked(on)
-			if row.Hovered() {
-				row.Background(fill)
-			}
-			row.Transition(hoverTransition)
-			row.Children(func() {
-				box := ui.Box(c).Size(14, 14).Shrink(0).Radius(3).Border(1, separatorStrong)
-				if on {
-					box.Background(accent).Border(1, accent)
-					box.Children(func() {
-						ui.Icon(c, iconCheck).Size(10, 10).TextColor(accentInk)
-					})
-				}
-				titleColor := textMain
-				if !on {
-					titleColor = textFaint
-				}
-				ui.Text(c, chapter.Title).FontSize(12).TextColor(titleColor).
-					Grow(1).MaxLines(1).Tooltip(chapter.Title)
-			})
-			toggle := func() {
-				a.exportPick[chapter.Order] = !a.exportPick[chapter.Order]
-			}
-			row.OnClick(toggle)
-			row.OnShortcut(0, ui.KeyEnter, toggle)
-			row.OnShortcut(0, ui.KeySpace, toggle)
-		}).Height(height).Shrink(0).Padding(2).Radius(8).
-			Background(contentBg).Border(1, separator)
 	})
 }
 
@@ -1995,92 +2139,6 @@ func detailRow(c *ui.Context, title, value string) {
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontSize(11).TextColor(textSoft).Width(30)
 		ui.Text(c, value).FontSize(12).TextColor(textMain).Grow(1).FontFeatures("tnum")
-	})
-}
-
-func (a *app) chaptersDialog(c *ui.Context) {
-	chapters := a.session.Chapters()
-	excluded := a.session.Excluded()
-	height := float32(240 + min(len(chapters), 6)*33)
-
-	included := 0
-	for _, chapter := range chapters {
-		if !excluded[chapter.Order] {
-			included++
-		}
-	}
-
-	a.sheet(c, &a.showChapters, func() {
-		ui.Column(c).Width(480).Height(height).Gap(14).Children(func() {
-			sheetTitle(c, "章节",
-				fmt.Sprintf("导出 %d / %d 章 · 取消勾选只是不进导出，删掉才是丢弃正文", included, len(chapters)))
-
-			ui.List(c, nil, len(chapters), func(i int) {
-				chapter := chapters[i]
-				on := !excluded[chapter.Order]
-				row := ui.Row(c).Padding(0, 4).Height(32).Gap(10).AlignItems(ui.Center).
-					Focusable().Role(ui.RoleCheckBox).Label(chapter.Title).Cursor(ui.CursorPointer).Checked(on)
-				if row.Hovered() {
-					row.Background(fill)
-				}
-				row.Transition(hoverTransition)
-				row.Children(func() {
-					box := ui.Box(c).Size(14, 14).Shrink(0).Radius(3).Border(1, separatorStrong)
-					if on {
-						box.Background(accent).Border(1, accent)
-						box.Children(func() {
-							ui.Icon(c, iconCheck).Size(10, 10).TextColor(accentInk)
-						})
-					}
-					titleColor := textMain
-					if !on {
-						titleColor = textFaint
-					}
-					ui.Text(c, chapter.Title).FontSize(13).TextColor(titleColor).Grow(1).
-						MaxLines(1).Tooltip(chapter.Title)
-					if a.editChapters && !a.session.Busy() {
-						// Quiet until the pointer is on it: a red word on
-						// every row would read as nine dangers, not one.
-						remove := ui.Button(c, "删掉").FontSize(11).Height(24).Padding(0, 8).
-							Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSidebar)
-						if remove.Hovered() {
-							remove.Background(fill).TextColor(dangerText)
-						}
-						if remove.Clicked() {
-							a.session.removeChapter(chapter.Order)
-						}
-					}
-				})
-				toggle := func() { a.session.toggleChapter(chapter.Order) }
-				row.OnClick(toggle)
-				row.OnShortcut(0, ui.KeyEnter, toggle)
-				row.OnShortcut(0, ui.KeySpace, toggle)
-				ui.Divider(c).Background(separator)
-			}).Grow(1)
-
-			ui.Divider(c).Background(separator)
-
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if len(chapters) > 0 && !a.session.Busy() {
-					if a.editChapters {
-						// Leaving the mode is the one thing to do now, so it
-						// carries the accent; closing fades to a text action.
-						ui.PrimaryButton(c, "完成").FontSize(12).Height(28).Padding(0, 14).
-							Radius(14).OnClick(func() { a.editChapters = false })
-					} else {
-						ui.Button(c, "删掉一些章节").FontSize(12).Height(28).Padding(0, 12).
-							OnClick(func() { a.editChapters = true })
-					}
-				}
-				ui.Spacer(c)
-				close := ui.Button(c, "关闭").FontSize(12).Height(28).Padding(0, 12).
-					OnClick(func() { a.showChapters = false; a.editChapters = false })
-				if a.editChapters {
-					close.Background(ui.Transparent).Border(0, ui.Transparent).
-						TextColor(textSidebar)
-				}
-			})
-		})
 	})
 }
 

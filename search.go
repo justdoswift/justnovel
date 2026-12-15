@@ -98,9 +98,10 @@ func dedupeHits(hits []SearchHit) []SearchHit {
 	return out
 }
 
-// shuba69SearchURL searches 69shuba by title.
+// shuba69SearchURL is where 69shuba's own search form posts. The site takes
+// the title as a POST form, like 思兔, so the query travels in the body.
 func shuba69SearchURL(query string) string {
-	return "https://www.69shuba.com/modules/article/search.php?searchkey=" + url.QueryEscape(query)
+	return "https://www.69shuba.com/modules/article/search.php"
 }
 
 // parseShuba69Search reads 69shuba's results table: a row per book, the title
@@ -108,15 +109,17 @@ func shuba69SearchURL(query string) string {
 func parseShuba69Search(html string, base *url.URL) []SearchHit {
 	page := decodeEntities(html)
 	var hits []SearchHit
+	// The site used to list results in a table; keep reading those rows for
+	// pages saved before the redesign.
 	rowPattern := regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr>`)
-	linkPattern := regexp.MustCompile(`(?is)<a\s[^>]*href=["']([^"']*?/book/\d+/?[^"']*)["'][^>]*>(.*?)</a>`)
+	linkPattern := regexp.MustCompile(`(?is)<a\s[^>]*href=["']([^"']*?/book/\d+(?:\.htm|\.html)?/?[^"']*)["'][^>]*>(.*?)</a>`)
 	for _, row := range rowPattern.FindAllStringSubmatch(page, -1) {
 		m := linkPattern.FindStringSubmatch(row[1])
 		if m == nil {
 			continue
 		}
 		title := trimParagraph(stripTags(m[2]))
-		if title == "" {
+		if title == "" || shuba69SearchChrome(title) {
 			continue
 		}
 		hits = append(hits, SearchHit{
@@ -125,7 +128,43 @@ func parseShuba69Search(html string, base *url.URL) []SearchHit {
 			URL:    absolute(base, m[1]),
 		})
 	}
+	if len(hits) > 0 {
+		return dedupeHits(hits)
+	}
+
+	// The current results page is a card list: each book is an <li> with its
+	// title link followed by a labelbox holding the author and tags.
+	itemPattern := regexp.MustCompile(`(?is)<li[^>]*>(.*?)</li>`)
+	labelPattern := regexp.MustCompile(`(?is)<label[^>]*>(.*?)</label>`)
+	for _, item := range itemPattern.FindAllStringSubmatch(page, -1) {
+		for _, m := range linkPattern.FindAllStringSubmatch(item[1], -1) {
+			title := trimParagraph(stripTags(m[2]))
+			if title == "" || shuba69SearchChrome(title) {
+				continue
+			}
+			author := ""
+			if labels := labelPattern.FindAllStringSubmatch(item[1], -1); len(labels) > 0 {
+				author = trimParagraph(stripTags(labels[0][1]))
+			}
+			hits = append(hits, SearchHit{
+				Title:  title,
+				Author: author,
+				URL:    absolute(base, m[1]),
+			})
+			break
+		}
+	}
 	return dedupeHits(hits)
+}
+
+// shuba69SearchChrome drops the buttons the result card links with, so only
+// the title anchor becomes a book.
+func shuba69SearchChrome(text string) bool {
+	switch text {
+	case "点击阅读", "加入书架", "最新章节":
+		return true
+	}
+	return false
 }
 
 // shuba69SearchAuthor reads the author cell of a result row.
@@ -258,6 +297,13 @@ func sto9SearchURL(query string) string {
 // sto9SearchForm is the body the site's own search form posts.
 func sto9SearchForm(query string) url.Values {
 	return url.Values{"searchkey": {query}, "searchtype": {"all"}}
+}
+
+// shuba69SearchForm is the body 69shuba's search form posts. Its pages are
+// GBK, so the browser submits the keyword in GBK; posting UTF-8 returns an
+// empty results page.
+func shuba69SearchForm(query string) string {
+	return "searchkey=" + gbkEscape(query) + "&searchtype=all"
 }
 
 // parseSto9Search reads 思兔's results: each book is an <h3> link to

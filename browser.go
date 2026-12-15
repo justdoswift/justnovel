@@ -122,14 +122,17 @@ func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
 			p.manual = false
 			p.mu.Unlock()
 		}
-		p.set("页面已加载。", false)
-
 		// A site whose search is a POST is searched by filling its own form
-		// once the page it lives on has loaded.
+		// once the page it lives on has loaded. Keep loading on: the results
+		// page that follows is the one this operation waits for, and the
+		// submit itself is not a result. Clearing loading here made the
+		// results' finish event a stray, so the person had to search again.
 		if query != "" {
+			p.set("正在搜索「"+query+"」…", true)
 			p.submitSearchForm(query)
 			return
 		}
+		p.set("页面已加载。", false)
 
 		// A site that blocks the request answers with its own error page,
 		// which looks loaded; name it instead of letting the app read a page
@@ -354,7 +357,7 @@ func (p *browserPanel) submitSearchForm(query string) {
 		if (!input) { return 'no-input'; }
 		input.value = q;
 		var form = input.form;
-		if (form) { form.submit(); return 'submitted'; }
+		if (form) { HTMLFormElement.prototype.submit.call(form); return 'submitted'; }
 		return 'no-form';
 	})()`, query)
 	p.eval(script)

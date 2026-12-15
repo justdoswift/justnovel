@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -189,6 +190,22 @@ func TestOpeningABiqugeWikiAddressReadsItsCatalog(t *testing.T) {
 // site changes. A title typed before the switch is searched again on the new
 // site, because the point of switching is to look for the same book there.
 func TestChoosingASourceSearchesTheSameTitleOnTheNewSite(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/data/search-meta.json":
+			io.WriteString(w, `{"chunks": 1}`)
+		case "/data/search-docs-0.json":
+			io.WriteString(w, `[{"id": 1, "t": "武道宗师", "a": "爱潜水的乌贼"}, {"id": 2, "t": "别的书", "a": "某人"}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	oldBooks := apibiBooks
+	apibiBooks = server.URL
+	t.Cleanup(func() { apibiBooks = oldBooks })
+
 	a := testApp(t)
 	*a.session.Input() = "武道"
 
@@ -201,13 +218,15 @@ func TestChoosingASourceSearchesTheSameTitleOnTheNewSite(t *testing.T) {
 	if got := *a.session.Input(); got != "武道" {
 		t.Errorf("the title was lost: %q", got)
 	}
-	// biquge.wiki has no search of its own, so the search it started says so
-	// instead of silently searching another site.
-	if got := a.session.Phase(); got != PhaseFailed {
-		t.Errorf("phase = %v, want the search to answer at once", got)
+	// The same title is looked for on the site just chosen, not on the one
+	// the window was on before.
+	waitFor(t, func() bool { return a.session.Phase() != PhaseSearching })
+	if got := a.session.Phase(); got != PhaseIdle {
+		t.Fatalf("phase = %v, want the results of the new site's search", got)
 	}
-	if message := a.session.Message(); !strings.Contains(message, "搜索") {
-		t.Errorf("message = %q, want it to explain the site cannot search", message)
+	hits := a.session.Hits()
+	if len(hits) != 1 || hits[0].Title != "武道宗师" {
+		t.Fatalf("hits = %+v, want the book from the new site", hits)
 	}
 }
 
@@ -226,5 +245,97 @@ func TestChoosingASourceLeavesAnOpenBookAlone(t *testing.T) {
 	}
 	if a.session.Catalog() == nil {
 		t.Error("the open book was dropped")
+	}
+}
+
+// The site has no search endpoint: its page scans static JSON shards of the
+// whole library. The app scans the same shards, in parallel batches, and
+// stops once it has enough matches.
+func TestBiqugeWikiSearchesItsStaticIndex(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/data/search-meta.json":
+			io.WriteString(w, `{"chunks": 3}`)
+		case "/data/search-docs-0.json":
+			io.WriteString(w, `[{"id": 1, "t": "海贼之银狐大将", "a": "农夫一拳"}, {"id": 2, "t": "斗破：我不是魂天帝", "a": "逆风心"}]`)
+		case "/data/search-docs-1.json":
+			io.WriteString(w, `[{"id": 3, "t": "谁让这只摄魂怪进霍格沃茨的！", "a": "灵山莫远求"}, {"id": 4, "t": "绍宋", "a": "榴弹怕水"}]`)
+		case "/data/search-docs-2.json":
+			io.WriteString(w, `[{"id": 4, "t": "绍宋", "a": "榴弹怕水"}, {"id": 5, "t": "绍宋之后", "a": "别人"}]`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	oldBooks := apibiBooks
+	apibiBooks = server.URL
+	t.Cleanup(func() { apibiBooks = oldBooks })
+
+	hits, blocked, err := searchBiqugeWiki(context.Background(), "绍宋")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocked {
+		t.Error("a plain search was reported as blocked")
+	}
+	if len(hits) != 2 {
+		t.Fatalf("hits = %d (%+v), want 2: the duplicate id once, plus 绍宋之后", len(hits), hits)
+	}
+	if hits[0].Title != "绍宋" || hits[0].Author != "榴弹怕水" || hits[0].URL != server.URL+"/book/4/" {
+		t.Errorf("first hit = %+v", hits[0])
+	}
+	if hits[1].Title != "绍宋之后" {
+		t.Errorf("second hit = %+v", hits[1])
+	}
+
+	// A title nobody has is an empty answer, not an error.
+	none, _, err := searchBiqugeWiki(context.Background(), "不存在的书名")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(none) != 0 {
+		t.Errorf("hits for a missing title = %+v", none)
+	}
+}
+
+// Searching through the session goes the same way: the input is a title, the
+// current source is biquge.wiki, and the hits come back as books to open.
+func TestSearchingABookTitleOnBiqugeWiki(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/data/search-meta.json":
+			io.WriteString(w, `{"chunks": 1}`)
+		case "/data/search-docs-0.json":
+			io.WriteString(w, `[{"id": 200243, "t": "谁让这只摄魂怪进霍格沃茨的！", "a": "灵山莫远求"}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	oldBooks := apibiBooks
+	apibiBooks = server.URL
+	t.Cleanup(func() { apibiBooks = oldBooks })
+
+	a := testApp(t)
+	a.session.mu.Lock()
+	a.session.source = SourceFor(SourceBiqugeWiki)
+	a.session.mu.Unlock()
+	*a.session.Input() = "摄魂怪"
+	a.session.Submit()
+	waitFor(t, func() bool {
+		p := a.session.Phase()
+		return p != PhaseSearching
+	})
+	if got := a.session.Phase(); got != PhaseIdle {
+		t.Fatalf("phase = %v, want the results to be in", got)
+	}
+	hits := a.session.Hits()
+	if len(hits) != 1 || hits[0].Title != "谁让这只摄魂怪进霍格沃茨的！" {
+		t.Fatalf("hits = %+v", hits)
 	}
 }

@@ -36,6 +36,11 @@ type SiteSession struct {
 // searchDirectlyWith asks a site for its search results with a plain request
 // that carries session's cookies and user agent, when there is one.
 func searchDirectlyWith(ctx context.Context, source Source, query string, session *SiteSession, watch func(host string, cookies []*http.Cookie)) ([]SearchHit, bool, error) {
+	// biquge.wiki has no search endpoint to call: its site scans a static
+	// index in the browser, and the app scans the same index.
+	if source.Kind == SourceBiqugeWiki {
+		return searchBiqugeWiki(ctx, query)
+	}
 	target := source.searchURL(query)
 	if target == "" {
 		return nil, false, errors.New("这个站点还不支持搜索。")
@@ -104,12 +109,15 @@ func searchDirectlyWith(ctx context.Context, source Source, query string, sessio
 }
 
 // buildSearchRequest builds the request the site's own form would send. 思兔
-// takes a POST form; the other two take the query in the URL.
+// and 69书吧 take a POST form; 飘天文学 takes the query in the URL.
 func buildSearchRequest(ctx context.Context, source Source, target, query string) (*http.Request, error) {
 	var req *http.Request
 	var err error
-	if source.Kind == SourceSto9 {
+	if source.Kind == SourceSto9 || source.Kind == SourceShuba69 {
 		body := sto9SearchForm(query).Encode()
+		if source.Kind == SourceShuba69 {
+			body = shuba69SearchForm(query)
+		}
 		req, err = http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(body))
 		if err != nil {
 			return nil, err

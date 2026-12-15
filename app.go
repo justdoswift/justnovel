@@ -34,16 +34,12 @@ type app struct {
 	searchDraft string
 
 	// Draft of the export settings, edited in its dialog.
-	showExport   bool
-	draft        ExportSettings
-	exportFont   string
-	exportFormat string
-	// exportPick is the export sheet's chapter choice, by catalog order. It
-	// is built when the sheet opens and written back to the book when the
-	// export is confirmed.
-	exportPick   map[int]bool
-	exportList   ui.ListState
-	coverPreview ui.ImageSource
+	showExport        bool
+	draft             ExportSettings
+	exportFont        string
+	exportFormat      string
+	exportFormatIndex int
+	coverPreview      ui.ImageSource
 
 	// The catalog's cover, decoded once per book for the toolbar.
 	bookCover    ui.ImageSource
@@ -59,9 +55,30 @@ type app struct {
 	historyError   string
 	pendingDelete  bool
 
-	showChapters bool
-	editChapters bool
-	pendingStop  bool
+	// chapterEditing reveals each row's delete action; chapterState is the
+	// list's scroll position.
+	chapterEditing bool
+	chapterState   ui.ListState
+	pendingStop    bool
+	// readerOpen shows one downloaded chapter's text in a card, and
+	// readerOrder is the chapter it shows.
+	readerOpen  bool
+	readerOrder int
+
+	// The AI chapter review. aiSettingsPath is empty when the app has no data
+	// directory (tests), and then nothing is read from or written to disk.
+	aiSettingsPath  string
+	aiSettings      AISettings
+	showSettings    bool
+	aiKeyInput      string
+	aiKeyError      string
+	aiBusy          bool
+	aiDone, aiTotal int
+	aiError         string
+	aiSuggestions   []aiSuggestion
+	// aiNoticed says the last review has answered, even when it found
+	// nothing: the chapter list still has to say so.
+	aiNoticed bool
 
 	logState ui.ListState
 }
@@ -142,8 +159,12 @@ func (a *app) openExportDialog() {
 	}
 	a.exportFont = a.draft.BodyFont.DisplayName()
 	a.exportFormat = ParseExportFormat(string(a.draft.Format)).Name()
-	a.exportPick = nil
-	a.exportList = ui.ListState{}
+	a.exportFormatIndex = 0
+	for i, name := range []string{FormatEPUB.Name(), FormatTXT.Name(), FormatAZW3.Name()} {
+		if name == a.exportFormat {
+			a.exportFormatIndex = i
+		}
+	}
 	a.showExport = true
 	a.refreshCoverPreview()
 }
@@ -205,10 +226,11 @@ func (a *app) confirmExport() {
 		a.draft.Format = FormatAZW3
 	}
 	// The chapters left unchecked are the book's own: the choice is kept with
-	// it, so the next export of the same book leaves them out again.
+	// it, so the next export of the same book leaves them out again. The
+	// chapter list is the one place that edits it.
 	excluded := []int{}
-	for order, on := range a.exportPick {
-		if !on {
+	for order, off := range a.session.Excluded() {
+		if off {
 			excluded = append(excluded, order)
 		}
 	}
@@ -344,6 +366,7 @@ func (a *app) openRecord(summary HistorySummary) {
 	}
 	a.showHistory = false
 	a.historyError = ""
+	a.resetBookView()
 	a.session.ResumeRecord(saved)
 }
 

@@ -383,43 +383,157 @@ func TestTheBrowserControlTogglesTheBrowserWindow(t *testing.T) {
 	}
 }
 
-// TestChaptersDialogRemovesAChapter checks the two ways a chapter leaves the
-// export: unchecking it, which keeps the text, and deleting it, which is the
-// edit mode's per-chapter action.
-func TestChaptersDialogRemovesAChapter(t *testing.T) {
+// The book's chapters live in the main screen once downloaded: ticking a row
+// keeps its text but leaves it out of the export, editing reveals the per-row
+// delete, and deleting drops the text.
+func TestChapterListEditsInTheBookScreen(t *testing.T) {
 	a := testApp(t)
 	a.session.catalog = &BookCatalog{Title: "一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/", Chapters: []ChapterRef{
 		{Title: "第一章", Order: 1}, {Title: "第二章", Order: 2},
 	}}
-	a.session.chapters = []Chapter{{Title: "第一章", Order: 1}, {Title: "第二章", Order: 2}}
+	a.session.chapters = []Chapter{
+		{Title: "第一章", Order: 1, PlainText: "第一章正文。", TookMs: 1200},
+		{Title: "第二章", Order: 2, PlainText: "第二章正文。", TookMs: 850},
+	}
 	a.session.setPhase(PhaseFinished, "完成", "")
+	a.session.logf(LogInfo, "打开目录页", "https://www.69shuba.com/book/1/")
 
-	a.showChapters = true
 	tt := ui.NewTester(a.view, 1280, 820)
 	tt.Frame()
-	if !tt.HasText("章节") || !tt.HasText("第一章") {
-		t.Fatalf("chapter dialog missing; texts: %q", tt.Texts())
+	for _, want := range []string{"章节", "导出 2 / 2 章", "第一章", "1200 ms", "850 ms"} {
+		if !tt.HasText(want) {
+			t.Errorf("chapter list missing %q; texts: %q", want, tt.Texts())
+		}
 	}
-	if !tt.HasText("导出 2 / 2 章 · 取消勾选只是不进导出，删掉才是丢弃正文") {
-		t.Errorf("the dialog does not say what unchecking does; texts: %q", tt.Texts())
+	for _, unwanted := range []string{"运行日志", "打开目录页"} {
+		if tt.HasText(unwanted) {
+			t.Errorf("chapter page still shows a separate log %q; texts: %q", unwanted, tt.Texts())
+		}
+	}
+	// Outside edit mode the list is for reading: no ticks and no delete.
+	if tt.HasText("导出 第一章") || tt.HasText("删掉 第一章") {
+		t.Errorf("non-edit mode shows edit controls; texts: %q", tt.Texts())
+	}
+	titleBefore, ok := tt.Find("第一章")
+	if !ok {
+		t.Fatal("no first chapter title")
+	}
+	if heading, ok := tt.Find("章节"); !ok {
+		t.Fatal("no chapter heading")
+	} else if abs32(titleBefore.X-heading.X) > 0.5 {
+		t.Errorf("chapter title starts at %.1f, heading at %.1f; want the same left edge", titleBefore.X, heading.X)
+	}
+	timeBefore, ok := tt.Find("1200 ms")
+	if !ok {
+		t.Fatal("no elapsed time for chapter 1")
+	}
+	otherTime, _ := tt.Find("850 ms")
+
+	// Clicking the row opens the chapter's text; the text stays untouched.
+	if err := tt.Click("查看 第一章"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.readerOpen {
+		t.Fatal("clicking a chapter did not open its text")
+	}
+	if !tt.HasText("第一章正文。") || !tt.HasText("第 1 章 · 耗时 1200 ms") {
+		t.Errorf("reader does not show the chapter and its time; texts: %q", tt.Texts())
+	}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.readerOpen {
+		t.Error("the reader stayed open after 关闭")
 	}
 
-	// Unchecking the first chapter leaves both in the book.
-	a.session.toggleChapter(1)
+	// Edit mode adds the tick and delete action without moving the title or
+	// the time: both controls own fixed slots in the row.
+	tt = ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if err := tt.Click("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !a.chapterEditing {
+		t.Fatal("编辑 did not enter edit mode")
+	}
+	for _, want := range []string{"导出 第一章", "删掉 第一章", "导出 第二章", "删掉 第二章"} {
+		if !tt.HasText(want) {
+			t.Errorf("edit mode missing %q; texts: %q", want, tt.Texts())
+		}
+	}
+	titleAfter, ok := tt.Find("第一章")
+	if !ok {
+		t.Fatal("no first chapter title in edit mode")
+	}
+	timeAfter, ok := tt.Find("1200 ms")
+	if !ok {
+		t.Fatal("no elapsed time in edit mode")
+	}
+	if abs32(titleAfter.X-titleBefore.X) > 0.5 || abs32(titleAfter.Y-titleBefore.Y) > 0.5 {
+		t.Errorf("title moved between modes: %+v -> %+v", titleBefore, titleAfter)
+	}
+	if abs32(timeAfter.X-timeBefore.X) > 0.5 || abs32(timeAfter.Y-timeBefore.Y) > 0.5 {
+		t.Errorf("elapsed time moved between modes: %+v -> %+v", timeBefore, timeAfter)
+	}
+	if abs32((timeAfter.X+timeAfter.W)-(otherTime.X+otherTime.W)) > 0.5 {
+		t.Errorf("elapsed-time column is not right aligned: %+v vs %+v", timeAfter, otherTime)
+	}
+	if del, ok := tt.Find("删掉 第一章"); !ok {
+		t.Fatal("no delete action for chapter 1")
+	} else if del.X < timeAfter.X+timeAfter.W {
+		t.Errorf("delete action at %.1f overlaps or precedes the time ending at %.1f", del.X, timeAfter.X+timeAfter.W)
+	}
+
+	// Unchecking the first chapter leaves the text in the book.
+	if err := tt.Click("导出 第一章"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.readerOpen {
+		t.Error("ticking the export box opened the reader too")
+	}
 	if kept := len(a.session.Chapters()); kept != 2 {
 		t.Fatalf("unchecking dropped a chapter: %d left", kept)
 	}
-
-	// Deleting is the edit mode's own action, and it takes the text away.
-	a.editChapters = true
-	tt2 := ui.NewTester(a.view, 1280, 820)
-	tt2.Frame()
-	if _, ok := tt2.Find("删掉"); !ok {
-		t.Fatalf("no delete action in edit mode; texts: %q", tt2.Texts())
+	if excluded := a.session.Excluded(); !excluded[1] {
+		t.Error("the first chapter is not left out of the export")
 	}
-	a.session.removeChapter(2)
-	if kept := len(a.session.Chapters()); kept != 1 || a.session.Chapters()[0].Order != 1 {
-		t.Fatalf("chapters after delete = %v, want the first only", a.session.Chapters())
+	if !tt.HasText("导出 1 / 2 章") {
+		t.Errorf("the count did not follow the tick; texts: %q", tt.Texts())
+	}
+
+	// Deleting drops the text and stays in edit mode for the next row.
+	if err := tt.Click("删掉 第一章"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.readerOpen {
+		t.Error("pressing delete opened the reader")
+	}
+	if kept := a.session.Chapters(); len(kept) != 1 || kept[0].Order != 2 {
+		t.Fatalf("chapters after delete = %v, want the second only", kept)
+	}
+
+	// Leaving edit mode hides both controls again.
+	if err := tt.Click("完成"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if tt.HasText("导出 第二章") || tt.HasText("删掉 第二章") {
+		t.Errorf("leaving edit mode kept its controls; texts: %q", tt.Texts())
+	}
+
+	// Once chapters exist the page is one chapter list; it does not grow a
+	// second log list beneath it.
+	if tt.HasText("运行日志") || tt.HasText("打开目录页") {
+		t.Errorf("the chapter page grew a second log list; texts: %q", tt.Texts())
 	}
 }
 
@@ -433,7 +547,7 @@ func TestExportDialogShowsSettings(t *testing.T) {
 	if !a.showExport {
 		t.Fatal("the export dialog did not open")
 	}
-	for _, want := range []string{"导出设置", "作者", "正文字体", "首页说明", "封面", "取消"} {
+	for _, want := range []string{"导出设置", "EPUB", "作者", "正文字体", "首页说明", "封面", "取消", "将导出 1 章"} {
 		if !tt.HasText(want) {
 			t.Errorf("export dialog missing %q; texts: %q", want, tt.Texts())
 		}
@@ -798,6 +912,39 @@ func TestTheLibraryHasNoFooter(t *testing.T) {
 	}
 }
 
+// The catalog screen names the book's newest chapter, so the person can tell
+// at a glance how far the source has got before starting the run.
+func TestTheCatalogScreenShowsTheLatestChapter(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters: []ChapterRef{
+			{Title: "第1章 开始", Order: 1},
+			{Title: "第3章 终章", Order: 3},
+			{Title: "第2章 继续", Order: 2},
+		},
+	}
+	a.session.setPhase(PhaseCatalogReady, "目录已就绪，共 3 章。", "")
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	if !tt.HasText("最新一章") || !tt.HasText("第3章 终章") {
+		t.Fatalf("catalog screen does not name the latest chapter; texts: %q", tt.Texts())
+	}
+	if tt.HasText("目录已就绪，共 3 章。") {
+		t.Errorf("catalog screen repeats the count instead of naming the latest chapter; texts: %q", tt.Texts())
+	}
+
+	// With an empty catalog there is no latest chapter to name, so the
+	// screen still says what happened.
+	a.session.catalog.Chapters = nil
+	a.session.setPhase(PhaseCatalogReady, "这个目录是空的。", "")
+	tt2 := ui.NewTester(a.view, 1180, 760)
+	tt2.Frame()
+	if !tt2.HasText("这个目录是空的。") {
+		t.Errorf("empty catalog screen lost its message; texts: %q", tt2.Texts())
+	}
+}
+
 // The library says what to do next and nothing about a run it no longer
 // shows: a failure that arrives after the way back must not paint the empty
 // page red, and the page keeps no footer to carry it.
@@ -1101,4 +1248,39 @@ func TestTheHistoryListHugsItsRows(t *testing.T) {
 	if r>>8 == 0xf2 && g>>8 == 0xf2 && b>>8 == 0xf7 {
 		t.Fatal("the record column still paints the fill surface past its last row")
 	}
+}
+
+// A running download keeps the same chapter list, with each finished chapter's
+// time at the right. It does not swap to the log table when the person resumes.
+func TestChapterListStaysWhileDownloading(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{
+		Title: "一本书", Author: "作者", SourceURL: "https://www.69shuba.com/book/1/",
+		Chapters: sampleRefs(5),
+	}
+	a.session.chapters = []Chapter{
+		{Title: "第一章", Order: 1, PlainText: "正文一", TookMs: 1200},
+		{Title: "第二章", Order: 2, PlainText: "正文二", TookMs: 850},
+	}
+	a.session.next = 2
+	a.session.setPhase(PhaseDownloading, "", "")
+	a.session.logf(LogInfo, "继续下载", "从第 3 章开始，已有 2 章")
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	for _, want := range []string{"第一章", "第二章", "1200 ms", "850 ms", "导出 2 / 2 章"} {
+		if !tt.HasText(want) {
+			t.Errorf("downloading chapter page missing %q; texts: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("继续下载") || tt.HasText("运行日志") {
+		t.Errorf("the downloading chapter page fell back to a log view; texts: %q", tt.Texts())
+	}
+}
+
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

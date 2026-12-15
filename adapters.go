@@ -159,7 +159,35 @@ func shuba69Chapters(html string, base *url.URL) []ChapterRef {
 		keys = append(keys, key)
 		chapters = append(chapters, ChapterRef{Title: title, URL: resolved, Order: len(chapters) + 1})
 	}
+	// The live catalog lists the newest chapter first. Reading order is the
+	// other way round, so when the numbers at the two ends descend, reverse
+	// the list and renumber it from the first chapter.
+	if len(chapters) > 1 {
+		first, last := chapterTitleNumber(chapters[0].Title), chapterTitleNumber(chapters[len(chapters)-1].Title)
+		if first > 0 && last > 0 && first > last {
+			for i, j := 0, len(chapters)-1; i < j; i, j = i+1, j-1 {
+				chapters[i], chapters[j] = chapters[j], chapters[i]
+			}
+			for i := range chapters {
+				chapters[i].Order = i + 1
+			}
+		}
+	}
 	return chapters
+}
+
+// chapterTitleNumber reads the chapter number a title leads with, such as
+// the 548 of "第548章 大战", or 0 when the title has no such number.
+func chapterTitleNumber(title string) int {
+	m, ok := firstMatch(`第\s*(\d+)\s*章`, title)
+	if !ok {
+		return 0
+	}
+	n, err := strconv.Atoi(m)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // shuba69Key is what identifies one chapter across the catalog's two copies:

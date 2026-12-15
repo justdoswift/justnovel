@@ -67,6 +67,23 @@ func TestEndToEndSearchCatalogDownloadExport(t *testing.T) {
 	if len(session.Chapters()) != 3 {
 		t.Fatalf("%d chapters downloaded, want 3", len(session.Chapters()))
 	}
+	for _, chapter := range session.Chapters() {
+		if chapter.TookMs <= 0 {
+			t.Errorf("chapter %d has no fetch time recorded", chapter.Order)
+		}
+	}
+	// The times are part of the saved book, so reopening history keeps them.
+	if records := history.List(); len(records) == 0 {
+		t.Fatal("the downloaded book was not saved in history")
+	} else if record, ok := history.Get(records[0].ID); !ok {
+		t.Fatal("the history record cannot be read back")
+	} else {
+		for _, chapter := range record.Chapters {
+			if chapter.TookMs <= 0 {
+				t.Errorf("history lost chapter %d's fetch time", chapter.Order)
+			}
+		}
+	}
 	if session.LastSaved() == "" {
 		t.Fatal("the book was not written")
 	}

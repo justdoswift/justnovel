@@ -80,6 +80,14 @@ type Chapter struct {
 	Title     string `json:"title"`
 	PlainText string `json:"plainText"`
 	Order     int    `json:"order"`
+	// TookMs is how long fetching this chapter took, for the chapter list's
+	// elapsed-time column. Older records have none.
+	TookMs int64 `json:"tookMs,omitempty"`
+}
+
+// Took is the chapter's fetch time.
+func (c Chapter) Took() time.Duration {
+	return time.Duration(c.TookMs) * time.Millisecond
 }
 
 // BookCatalog is the table of contents of a book.

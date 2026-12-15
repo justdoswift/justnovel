@@ -81,7 +81,7 @@ func TestShootMoreMenu(t *testing.T) {
 	// The headless renderer cannot paint a native popover, so the items are
 	// checked where they are built.
 	menu := tt.Menu()
-	want := []string{"在访达中显示", "查看已下载章节"}
+	want := []string{"在访达中显示", "重新下载"}
 	for _, item := range want {
 		found := false
 		for _, got := range menu {
@@ -334,7 +334,6 @@ var shootStates = []shootState{
 			CurrentTitle: "第48章 断剑", CurrentIndex: 48,
 			LastTitle: "第47章 夜行", LastIndex: 47, HasLast: true,
 		}
-		a.showChapters = true
 	}},
 	{"10-chapters-editing", func(a *app) {
 		a.session.catalog = &BookCatalog{
@@ -353,8 +352,7 @@ var shootStates = []shootState{
 			CurrentTitle: "第48章 断剑", CurrentIndex: 48,
 			LastTitle: "第47章 夜行", LastIndex: 47, HasLast: true,
 		}
-		a.showChapters = true
-		a.editChapters = true
+		a.chapterEditing = true
 	}},
 	{"19-long-history", func(a *app) {
 		a.session.catalog = &BookCatalog{
@@ -511,7 +509,7 @@ func sampleChapters(n int) []Chapter {
 	refs := sampleRefs(n)
 	out := make([]Chapter, n)
 	for i, ref := range refs {
-		out[i] = Chapter{Title: ref.Title, Order: ref.Order, PlainText: "正文"}
+		out[i] = Chapter{Title: ref.Title, Order: ref.Order, PlainText: "正文", TookMs: int64(650 + (i%5)*400)}
 	}
 	return out
 }

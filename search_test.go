@@ -1,7 +1,9 @@
 package main
 
 import (
+	"io"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -173,5 +175,44 @@ func TestHomepageIsNotAnEmptyResult(t *testing.T) {
 		<table><tr><th>文章名称</th></tr></table></body></html>`
 	if !shuba.answeredSearch(results) {
 		t.Error("a real results page was taken for a broken endpoint")
+	}
+}
+
+func TestShuba69CardSearchResults(t *testing.T) {
+	base := mustURL(t, "https://www.69shuba.com/modules/article/search.php")
+	page := `<div class="newbox"><ul><li>
+		<a href="https://www.69shuba.com/book/90028.htm" class="imgbox"><img src="x"></a>
+		<div class="newnav"><h3><a href="https://www.69shuba.com/book/90028.htm">苟在武道世界成圣</a></h3>
+		<div class="labelbox"><label>在水中的纸老虎</label><label>玄幻魔法</label></div>
+		<a class="btn" href="https://www.69shuba.com/book/90028.htm">点击阅读</a></div>
+	</li></ul></div>`
+	hits := SourceFor(SourceShuba69).parseSearch(page, base)
+	if len(hits) != 1 {
+		t.Fatalf("hits = %+v, want 1", hits)
+	}
+	if hits[0].Title != "苟在武道世界成圣" || hits[0].Author != "在水中的纸老虎" ||
+		hits[0].URL != "https://www.69shuba.com/book/90028.htm" {
+		t.Errorf("hit = %+v", hits[0])
+	}
+	if !SourceFor(SourceShuba69).answeredSearch(page) {
+		t.Error("the card results page was not recognized as a results page")
+	}
+}
+
+func TestShuba69SearchPostsGBK(t *testing.T) {
+	source := SourceFor(SourceShuba69)
+	req, err := buildSearchRequest(t.Context(), source, source.searchURL("苟在武道世界成圣"), "苟在武道世界成圣")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Method != "POST" {
+		t.Errorf("method = %s, want POST", req.Method)
+	}
+	var body strings.Builder
+	if _, err := io.Copy(&body, req.Body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body.String(), "searchkey="+gbkEscape("苟在武道世界成圣")) {
+		t.Errorf("body = %q, want GBK searchkey", body.String())
 	}
 }

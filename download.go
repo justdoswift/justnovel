@@ -168,6 +168,11 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 			}
 			next++
 			read = next
+			ms := ready.took.Milliseconds()
+			if ms == 0 && ready.took > 0 {
+				ms = 1 // a sub-millisecond local answer still shows a time
+			}
+			ready.content.TookMs = ms
 			done = append(done, ready.content)
 			transport = ready.transport
 			sinceCheckpoint++
