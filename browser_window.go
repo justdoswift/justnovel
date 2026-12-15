@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -150,9 +151,15 @@ func (b *browserWindow) ensureView() bool {
 	}
 	if b.making != nil {
 		// Someone is already making it: wait for that one rather than
-		// starting a second.
+		// starting a second. Never wait on the UI thread: making the page
+		// itself waits for the UI thread, so that would wait on itself.
 		done := b.making
 		b.mu.Unlock()
+		if mygo.IsMainThread() {
+			log.Printf("[browser] refusing to wait for view creation on the UI thread")
+			return false
+		}
+		log.Printf("[browser] waiting for view creation already in progress")
 		<-done
 		b.mu.Lock()
 		ok := b.view != nil
@@ -163,7 +170,10 @@ func (b *browserWindow) ensureView() bool {
 	b.making = done
 	b.mu.Unlock()
 
+	log.Printf("[browser] creating web view (main=%v)", mygo.IsMainThread())
+	start := time.Now()
 	view, err := b.makeView()
+	log.Printf("[browser] web view created in %s (err=%v)", time.Since(start).Round(time.Millisecond), err)
 
 	b.mu.Lock()
 	b.view = view
@@ -249,6 +259,7 @@ func (b *browserWindow) Show() {
 	b.shown = true
 	notify := b.onShow
 	b.mu.Unlock()
+	log.Printf("[browser] showing browser window (missing view=%v, main=%v)", missing, mygo.IsMainThread())
 	b.win.Show()
 	b.win.Invalidate()
 	if notify != nil {
@@ -271,6 +282,7 @@ func (b *browserWindow) Hide() {
 	b.shown = false
 	notify := b.onShow
 	b.mu.Unlock()
+	log.Printf("[browser] hiding browser window")
 	b.win.Hide()
 	if notify != nil {
 		notify()
@@ -373,7 +385,10 @@ func (b *browserWindow) draw(c *ui.Context) {
 					// A page that failed to exist is worth another try: the
 					// engine is not always ready the turn the window shows,
 					// and the person has no way to ask for it any other way.
-					iconButton(c, iconRetry, "重试", textSoft, b.start)
+					iconButton(c, iconRetry, "重试", textSoft, func() {
+						log.Printf("[browser] retry view creation requested")
+						go b.start()
+					})
 				})
 				return
 			}

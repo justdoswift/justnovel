@@ -87,6 +87,14 @@ func isMainThread() bool { return backend().IsMainThread() }
 // the application has quit.
 func RunOnMain(fn func()) { onMain(fn) }
 
+// IsMainThread reports whether the caller runs on the app's UI thread.
+// Work that waits on the UI thread must not be started from there.
+func IsMainThread() bool { return isMainThread() }
+
+// PostMain schedules fn to run on the UI thread without waiting for it.
+// It reports false after the event loop has shut down.
+func PostMain(fn func()) bool { return postMain(fn) }
+
 // postMain runs fn asynchronously on the main thread.
 func postMain(fn func()) bool { return loop.post(fn) }
 

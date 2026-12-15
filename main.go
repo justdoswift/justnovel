@@ -17,6 +17,7 @@ import (
 )
 
 func main() {
+	defer closeAppLog()
 	// The window is drawn in a light native appearance, so the sidebar's
 	// material, the traffic lights and the white content agree even when the
 	// desktop itself is in dark mode.
@@ -30,6 +31,9 @@ func main() {
 		var history *History
 		var aiSettingsPath string
 		if data, err := mygo.App.Path(mygo.PathUserData); err == nil {
+			setupAppLog(filepath.Join(data, "app.log"))
+			startMainThreadWatchdog()
+			log.Printf("[app] starting Just Novel %s", mygo.App.Version())
 			// The app was called JustNovel until a rename: the histories and
 			// books of that name are brought over before anything reads the
 			// directory, or the shelf comes up empty as if they were gone.
@@ -121,8 +125,13 @@ func main() {
 		win.Show()
 		// The page starts a turn later: its engine comes up with the first
 		// window that shows one, and making it while the app is still setting
-		// up kept the app's own window from appearing at all.
-		win.Update(browser.start)
+		// up kept the app's own window from appearing at all. Make the page
+		// off the UI thread so a call waiting on the UI thread can never hold
+		// the window it is waiting for.
+		win.Update(func() {
+			log.Printf("[browser] startup: scheduling page creation")
+			go browser.start()
+		})
 	})
 
 	if err := mygo.App.Run(); err != nil {

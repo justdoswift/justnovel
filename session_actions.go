@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -147,6 +148,7 @@ func (s *Session) openSourceLocked() {
 	s.resetLocked()
 	s.logResetLocked()
 	s.logfLocked(LogInfo, "打开目录页", page.String())
+	log.Printf("[session] opening catalog %s", page.String())
 
 	// Read the catalog automatically once the page settles. The browser stays
 	// out of the way unless the site asks for a human.
@@ -308,10 +310,13 @@ func (s *Session) ReadPanelPage() {
 	if s.panel == nil || s.phase.Busy() {
 		return
 	}
-	page := strings.TrimSpace(s.panel.URL())
+	// The last address reported by a load event: asking the page itself would
+	// wait on the UI thread this click is running on.
+	page := strings.TrimSpace(s.panel.Address())
 	if page == "" || page == "about:blank" {
 		return
 	}
+	log.Printf("[browser] read page requested: %s", page)
 	s.input = page
 	s.openSourceLocked()
 }
@@ -362,6 +367,8 @@ func (s *Session) readCatalogLocked(op uint64) {
 
 	source, panel := s.source, s.panel
 	s.setPhaseLocked(PhaseParsing, "正在读取目录…", "")
+	log.Printf("[session] reading catalog %s", page.String())
+	start := time.Now()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	s.catalogCancel = cancel
@@ -370,6 +377,7 @@ func (s *Session) readCatalogLocked(op uint64) {
 
 		html, cookies, agent, err := panel.Sync(ctx)
 		if err != nil {
+			log.Printf("[session] catalog sync failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 			s.update(func() {
 				if s.operationCurrentLocked(op) && s.phase == PhaseParsing {
 					s.catalogCancel = nil
@@ -386,6 +394,7 @@ func (s *Session) readCatalogLocked(op uint64) {
 			s.fetchCover(ctx, source, panel, &catalog)
 		}
 		if err != nil {
+			log.Printf("[session] catalog read failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 			s.update(func() {
 				if s.operationCurrentLocked(op) && s.phase == PhaseParsing {
 					s.catalogCancel = nil
@@ -394,6 +403,7 @@ func (s *Session) readCatalogLocked(op uint64) {
 			})
 			return
 		}
+		log.Printf("[session] catalog read in %s: %d chapters", time.Since(start).Round(time.Millisecond), len(catalog.Chapters))
 
 		s.update(func() {
 			if !s.operationCurrentLocked(op) || s.phase != PhaseParsing {
@@ -525,6 +535,7 @@ func (s *Session) search() {
 
 	source := s.source
 	panel := s.panel
+	log.Printf("[session] searching %q via HTTP on %s", query, source.Name)
 	s.mu.Unlock()
 
 	go func() {
@@ -614,6 +625,7 @@ func (s *Session) searchThroughBrowser(query string) {
 }
 
 func (s *Session) searchThroughBrowserLocked(query string, op uint64) {
+	log.Printf("[session] searching %q in browser on %s", query, s.source.Name)
 	s.panelSearch = true
 	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("在浏览器里搜索「%s」…", query), "")
 	s.panel.OnLoaded(func() { s.readSearchResults(op) })
@@ -663,12 +675,16 @@ const browserSearchTimeout = 90 * time.Second
 
 // readSearchResults parses what the panel is showing into books.
 func (s *Session) readSearchResults(op uint64) {
+	// Ask the page off the UI thread: a page call from the thread that draws
+	// the window waits on itself. It runs in the load handler's goroutine.
+	start := time.Now()
+	html := s.panel.HTML()
+	base := mustParseURL(s.panel.URL())
+	log.Printf("[browser] search results read in %s from %s", time.Since(start).Round(time.Millisecond), base)
 	s.update(func() {
 		if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
 			return
 		}
-		html := s.panel.HTML()
-		base := mustParseURL(s.panel.URL())
 		s.finishSearchForOperationLocked(op, s.source.parseSearch(html, base))
 	})
 }

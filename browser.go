@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -57,6 +59,11 @@ type browserPanel struct {
 	// pendingQuery is a search to submit through the site's own form once the
 	// page has loaded, for a site whose search is a POST.
 	pendingQuery string
+	// finishMu serializes the work a finished page load starts. That work
+	// asks the page for its address and HTML, which must happen off the UI
+	// thread: doing it inside the WebKit load callback deadlocked the window
+	// when a verification page was still running.
+	finishMu sync.Mutex
 }
 
 // newBrowserPanel builds the panel for a site. The page's web view is attached
@@ -81,76 +88,18 @@ func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
 	if view == nil {
 		return
 	}
+	log.Printf("[browser] page attached to browser window")
 
 	view.Page().OnDidFinishLoad(func() {
-		if address := p.URL(); address != "" {
-			p.mu.Lock()
-			p.address = address
-			p.mu.Unlock()
-		}
-		p.mu.Lock()
-		loading, manual := p.loading, p.manual
-		onLoaded := p.onLoaded
-		query := p.pendingQuery
-		p.pendingQuery = ""
-		p.mu.Unlock()
-		if !loading {
-			return
-		}
-		// A challenge page also finishes loading. It is not the page the
-		// operation asked for, so do not settle on it: ask for a human and
-		// wait for the reload that validation triggers. Once the visitor has
-		// passed, the site reloads this address with its cookie and the
-		// second finish arrives carrying the real page; the challenge check
-		// is what separates the two. Settling on the first finish cleared
-		// `loading`, so the reload's finish was dropped as a stray and the
-		// search waited for a page that had already arrived.
-		if html := p.eval("document.documentElement.outerHTML"); looksLikeChallengePage(html) {
-			// Keep a pending form search queued: the reload that validation
-			// triggers is the page the form has to be submitted from.
-			if query != "" {
-				p.mu.Lock()
-				p.pendingQuery = query
-				p.mu.Unlock()
-			}
-			p.markManualVerification()
-			return
-		} else if manual {
-			// The challenge is gone: this finish is the page the operation
-			// asked for, so the manual flag comes down and it settles below.
-			p.mu.Lock()
-			p.manual = false
-			p.mu.Unlock()
-		}
-		// A site whose search is a POST is searched by filling its own form
-		// once the page it lives on has loaded. Keep loading on: the results
-		// page that follows is the one this operation waits for, and the
-		// submit itself is not a result. Clearing loading here made the
-		// results' finish event a stray, so the person had to search again.
-		if query != "" {
-			p.set("正在搜索「"+query+"」…", true)
-			p.submitSearchForm(query)
-			return
-		}
-		p.set("页面已加载。", false)
-
-		// A site that blocks the request answers with its own error page,
-		// which looks loaded; name it instead of letting the app read a page
-		// that holds no catalog.
-		go func() {
-			text := strings.ToLower(p.eval("document.body ? document.body.innerText.slice(0, 600) : ''"))
-			for _, marker := range []string{"page not found", "403 forbidden", "access denied", "just a moment"} {
-				if strings.Contains(text, marker) {
-					p.set("站点返回了拦截页，请完成验证或更换站点。", false)
-					return
-				}
-			}
-			if onLoaded != nil {
-				onLoaded()
-			}
-		}()
+		// WebKit calls this on the UI thread, inside its own navigation
+		// callback. Asking the page for its address or HTML here waits on
+		// JavaScript, and while a verification page is still running that
+		// wait can never complete: the whole window froze. Run it off the UI
+		// thread so the main loop stays free to deliver the page's answer.
+		go p.finishedLoading()
 	})
 	view.Page().OnDidFailLoad(func(err *mygo.LoadError) {
+		log.Printf("[browser] load failed: %s (%s)", err.Description, err.URL)
 		p.mu.Lock()
 		loading := p.loading
 		p.lastError = err.Description
@@ -160,6 +109,7 @@ func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
 		}
 	})
 	view.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) {
+		log.Printf("[browser] title: %s", e.Title)
 		p.mu.Lock()
 		p.title = e.Title
 		p.mu.Unlock()
@@ -169,6 +119,151 @@ func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
 			p.set("站点返回了拦截页，请完成验证。", false)
 		}
 	})
+}
+
+// finishedLoading decides what a finished page load means. It runs off the UI
+// thread: asking the page for its address or HTML waits on JavaScript, and
+// doing that inside WebKit's load callback could stop the main loop from ever
+// delivering the page's answer, freezing the whole window.
+func (p *browserPanel) finishedLoading() {
+	p.finishMu.Lock()
+	defer p.finishMu.Unlock()
+
+	start := time.Now()
+	p.mu.Lock()
+	loading, manual := p.loading, p.manual
+	onLoaded := p.onLoaded
+	query := p.pendingQuery
+	p.pendingQuery = ""
+	p.mu.Unlock()
+	if !loading {
+		return
+	}
+	if address := p.URL(); address != "" {
+		p.mu.Lock()
+		p.address = address
+		p.mu.Unlock()
+	}
+	log.Printf("[browser] page finished loading, checking content: %s", p.Address())
+
+	// A challenge page also finishes loading. It is not the page the
+	// operation asked for, so do not settle on it: ask for a human and
+	// wait for the reload that validation triggers. Once the visitor has
+	// passed, the site reloads this address with its cookie and the
+	// second finish arrives carrying the real page; the challenge check
+	// is what separates the two. Settling on the first finish cleared
+	// `loading`, so the reload's finish was dropped as a stray and the
+	// search waited for a page that had already arrived.
+	html := p.eval("document.documentElement.outerHTML")
+	if html == "" {
+		// The page did not answer within the call's deadline. Do not pretend
+		// it loaded and hand an empty page to the operation: keep its query
+		// queued and ask for verification, which is the one thing a person
+		// can act on.
+		if query != "" {
+			p.mu.Lock()
+			p.pendingQuery = query
+			p.mu.Unlock()
+		}
+		log.Printf("[browser] page finished loading but did not answer; waiting for verification at %s", p.Address())
+		p.markManualVerification()
+		return
+	}
+	if looksLikeChallengePage(html) {
+		// Keep a pending form search queued: the reload that validation
+		// triggers is the page the form has to be submitted from.
+		if query != "" {
+			p.mu.Lock()
+			p.pendingQuery = query
+			p.mu.Unlock()
+		}
+		log.Printf("[browser] challenge page detected at %s, waiting for verification", p.Address())
+		p.markManualVerification()
+		return
+	} else if manual {
+		// The challenge is gone: this finish is the page the operation
+		// asked for, so the manual flag comes down and it settles below.
+		p.mu.Lock()
+		p.manual = false
+		p.mu.Unlock()
+		log.Printf("[browser] verification passed at %s", p.Address())
+	}
+	// A site whose search is a POST is searched by filling its own form
+	// once the page it lives on has loaded. Keep loading on: the results
+	// page that follows is the one this operation waits for, and the
+	// submit itself is not a result. Clearing loading here made the
+	// results' finish event a stray, so the person had to search again.
+	if query != "" {
+		log.Printf("[browser] submitting search form for %q", query)
+		p.set("正在搜索「"+query+"」…", true)
+		p.submitSearchForm(query)
+		return
+	}
+	log.Printf("[browser] page loaded in %s: %s", time.Since(start).Round(time.Millisecond), p.Address())
+	p.set("页面已加载。", false)
+
+	// A site that blocks the request answers with its own error page,
+	// which looks loaded; name it instead of letting the app read a page
+	// that holds no catalog.
+	go func() {
+		text := strings.ToLower(p.eval("document.body ? document.body.innerText.slice(0, 600) : ''"))
+		for _, marker := range []string{"page not found", "403 forbidden", "access denied", "just a moment"} {
+			if strings.Contains(text, marker) {
+				log.Printf("[browser] blocked page marker %q at %s", marker, p.Address())
+				p.set("站点返回了拦截页，请完成验证或更换站点。", false)
+				return
+			}
+		}
+		if onLoaded != nil {
+			log.Printf("[browser] invoking load handler for %s", p.Address())
+			onLoaded()
+		}
+	}()
+}
+
+const evalTimeout = 5 * time.Second
+
+var errEvalOnMain = errors.New("browser: page evaluation refused on the UI thread")
+
+// webView returns the page under the panel's lock, nil before it exists.
+func (p *browserPanel) webView() *mygo.WebView {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.view
+}
+
+// evalValue runs JavaScript off the UI thread with a deadline. Page calls on
+// the UI thread can wait on a main loop that is already busy delivering the
+// answer, so they are refused rather than allowed to freeze the window.
+func (p *browserPanel) evalValue(ctx context.Context, script string) (any, error) {
+	if mygo.IsMainThread() {
+		log.Printf("[browser] REFUSED page call on the UI thread: %s", scriptSnippet(script))
+		return nil, errEvalOnMain
+	}
+	view := p.webView()
+	if view == nil {
+		return nil, errors.New("browser: page is not ready")
+	}
+	start := time.Now()
+	timer := time.AfterFunc(2*time.Second, func() {
+		log.Printf("[browser] page call still waiting after 2s: %s", scriptSnippet(script))
+	})
+	value, err := view.Page().EvalContext(ctx, script)
+	fired := !timer.Stop()
+	took := time.Since(start)
+	if fired || took >= time.Second || err != nil {
+		log.Printf("[browser] page call finished in %s (err=%v): %s", took.Round(time.Millisecond), err, scriptSnippet(script))
+	}
+	return value, err
+}
+
+func scriptSnippet(script string) string {
+	text := strings.Join(strings.Fields(script), " ")
+	runes := []rune(text)
+	if len(runes) > 120 {
+		return string(runes[:120]) + "…"
+	}
+	return text
 }
 
 // State is what the view shows of the panel.
@@ -280,6 +375,7 @@ func (p *browserPanel) HideBrowser() {
 // Open shows a page in the panel, where the user solves the site's
 // verification.
 func (p *browserPanel) Open(page string) {
+	log.Printf("[browser] open page: %s", page)
 	p.mu.Lock()
 	p.lastError = ""
 	p.manual = false
@@ -289,8 +385,10 @@ func (p *browserPanel) Open(page string) {
 	p.loading = true
 	p.mu.Unlock()
 
-	if p.view != nil {
-		_ = p.view.Page().LoadURL(page)
+	if view := p.webView(); view != nil {
+		if err := view.Page().LoadURL(page); err != nil {
+			log.Printf("[browser] load page failed: %v", err)
+		}
 	}
 	p.invalidate()
 }
@@ -364,10 +462,9 @@ func (p *browserPanel) submitSearchForm(query string) {
 }
 
 func (p *browserPanel) eval(script string) string {
-	if p.view == nil {
-		return ""
-	}
-	value, err := p.view.Page().Eval(script)
+	ctx, cancel := context.WithTimeout(context.Background(), evalTimeout)
+	defer cancel()
+	value, err := p.evalValue(ctx, script)
 	if err != nil {
 		return ""
 	}
@@ -467,7 +564,7 @@ func (p *browserPanel) Agent() string {
 // and waits for it to finish.
 func (p *browserPanel) expandCatalog(ctx context.Context) error {
 	button := p.source.ExpandButton
-	if button == "" || p.view == nil {
+	if button == "" || p.webView() == nil {
 		return nil
 	}
 
@@ -503,7 +600,8 @@ func (p *browserPanel) expandCatalog(ctx context.Context) error {
 // rendered, waiting out Cloudflare's checks. It is the crawler's browser
 // fallback.
 func (p *browserPanel) LoadHTML(ctx context.Context, page string) (string, error) {
-	if p.view == nil {
+	view := p.webView()
+	if view == nil {
 		return "", DownloadError{"浏览器会话不可用。"}
 	}
 	p.mu.Lock()
@@ -526,7 +624,7 @@ func (p *browserPanel) LoadHTML(ctx context.Context, page string) (string, error
 	}
 
 	p.set("正在通过浏览器会话加载 "+fileNameOf(page)+"...", true)
-	if err := p.view.Page().LoadURL(page); err != nil {
+	if err := view.Page().LoadURL(page); err != nil {
 		return "", DownloadError{"浏览器会话没有成功发起加载。"}
 	}
 
@@ -575,7 +673,7 @@ func (p *browserPanel) LoadHTML(ctx context.Context, page string) (string, error
 // read: the session the user got past the site's check answers it, and the
 // bytes never touch the app's own network stack.
 func (p *browserPanel) FetchBytes(ctx context.Context, page string) ([]byte, error) {
-	if p.view == nil {
+	if p.webView() == nil {
 		return nil, DownloadError{"浏览器会话不可用。"}
 	}
 	script := fmt.Sprintf(`(async () => {
@@ -592,7 +690,7 @@ func (p *browserPanel) FetchBytes(ctx context.Context, page string) ([]byte, err
 		}
 	})()`, page)
 
-	value, err := p.view.Page().EvalContext(ctx, script)
+	value, err := p.evalValue(ctx, script)
 	if err != nil {
 		return nil, DownloadError{"读取封面失败：" + err.Error()}
 	}
@@ -617,7 +715,7 @@ func (p *browserPanel) FetchBytes(ctx context.Context, page string) ([]byte, err
 // the panel. It reports false when the site refuses the fetch or answers
 // with a challenge, in which case LoadHTML navigates to the page.
 func (p *browserPanel) fetchInPage(ctx context.Context, page string) (string, bool) {
-	if p.view == nil {
+	if p.webView() == nil {
 		return "", false
 	}
 	current := p.eval("location.href")
@@ -637,7 +735,7 @@ func (p *browserPanel) fetchInPage(ctx context.Context, page string) (string, bo
 		return {status: 0, url: '', text: '', error: String(error)};
 	}`, page)
 
-	value, err := p.view.Page().EvalContext(ctx, script)
+	value, err := p.evalValue(ctx, script)
 	if err != nil {
 		return "", false
 	}
@@ -668,6 +766,7 @@ func (p *browserPanel) markManualVerification() {
 	p.status = "检测到 Cloudflare 验证，请在浏览器面板完成验证。"
 	onManual := p.onManual
 	p.mu.Unlock()
+	log.Printf("[browser] manual verification requested, showing browser window")
 	p.invalidate()
 
 	// The one moment the browser has to be in front of the user.
@@ -685,7 +784,7 @@ func (p *browserPanel) markManualVerification() {
 }
 
 // WebView is the native view the window places.
-func (p *browserPanel) WebView() *mygo.WebView { return p.view }
+func (p *browserPanel) WebView() *mygo.WebView { return p.webView() }
 
 // sameNavigation compares two URLs by host and path, ignoring the query and
 // the fragment.
