@@ -57,6 +57,51 @@ func TestWindowShowsTheInputAndTheSite(t *testing.T) {
 	}
 }
 
+// A long recent-download list scrolls inside the window instead of being cut
+// off at the bottom edge.
+func TestTheRecentListScrollsWhenThereAreManyBooks(t *testing.T) {
+	a := testApp(t)
+	for i := 0; i < 24; i++ {
+		rec := HistoryRecord{
+			Title:         fmt.Sprintf("第%d本下载记录", i+1),
+			Author:        "作者",
+			SourceURL:     fmt.Sprintf("https://www.69shuba.com/book/%d/", 100+i),
+			TotalChapters: 100,
+			Chapters:      sampleChapters(1),
+			CreatedAt:     time.Now(),
+			UpdatedAt:     time.Now(),
+		}
+		if _, err := a.history.Save(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	records := a.history.List()
+	bottom := records[len(records)-1].Title
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	before, ok := tt.Find(bottom)
+	if !ok {
+		t.Fatalf("bottom record %q is not laid out; texts: %q", bottom, tt.Texts())
+	}
+	if before.Y < 700 {
+		t.Fatalf("bottom record starts at %.0f, want it below the visible list", before.Y)
+	}
+
+	tt.Scroll(640, 500, 0, 1200)
+	tt.Frame()
+	after, ok := tt.Find(bottom)
+	if !ok {
+		t.Fatalf("bottom record %q disappeared after scrolling; texts: %q", bottom, tt.Texts())
+	}
+	if after.Y >= before.Y {
+		t.Fatalf("bottom record stayed at %.0f after scrolling, want it moved up", after.Y)
+	}
+	if after.Y+after.H > 820 {
+		t.Errorf("bottom record ends at %.0f after scrolling, still below the window", after.Y+after.H)
+	}
+}
+
 func TestInvalidAddressShowsAnError(t *testing.T) {
 	a := testApp(t)
 

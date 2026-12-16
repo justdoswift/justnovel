@@ -648,7 +648,7 @@ func (a *app) sourcePicker(c *ui.Context) {
 // shelfList is the downloaded books, as rows of the same table the run's log
 // uses: the library and the work are one table, drawn the same way.
 func (a *app) shelfList(c *ui.Context, records []HistorySummary) {
-	ui.Column(c).Gap(0).Children(func() {
+	ui.Column(c).Grow(1).MinHeight(0).Gap(0).Children(func() {
 		ui.Row(c).Height(28).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "最近下载").FontSize(12).FontWeight(600).
 				LetterSpacing(1.2).TextColor(textFaint).Grow(1)
