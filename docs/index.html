@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-tone-font="system" data-tone-mode="light">
+<html lang="zh-CN" data-mode="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,1126 +12,955 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/icon.png">
 <link rel="apple-touch-icon" href="assets/icon.png">
-<link rel="stylesheet" href="https://tonenote.chendahuang.com/packs/tone/tokens.css">
-<link rel="stylesheet" href="https://tonenote.chendahuang.com/packs/tone/tone.css">
 <script>
   (function () {
-    var key = 'justnovel-tone-mode';
+    var key = 'justnovel-site-mode';
     var stored = null;
     try { stored = localStorage.getItem(key); } catch (e) {}
     var mode = stored === 'dark' || stored === 'light'
       ? stored
       : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    var root = document.documentElement;
-    root.setAttribute('data-tone-mode', mode);
-    root.classList.toggle('dark', mode === 'dark');
+    document.documentElement.setAttribute('data-mode', mode);
+    document.documentElement.classList.add('js');
   })();
 </script>
 <style>
   :root {
-    --site-max: var(--tone-container-editorial);
-    --site-gap: var(--tone-gap-section);
+    --paper: #f7f7f5;
+    --surface: #ffffff;
+    --ink: #1a1a17;
+    --ink-2: #504f4a;
+    --ink-3: #63625d;
+    --seal: #c2412a;
+    --seal-soft: rgba(194, 65, 42, .1);
+    --success: #156f57;
+    --warn: #8a4f00;
+    --warn-soft: rgba(184, 119, 0, .12);
+    --line: rgba(26, 26, 23, .13);
+    --line-strong: rgba(26, 26, 23, .22);
+    --fill: rgba(26, 26, 23, .045);
+    --fill-strong: rgba(26, 26, 23, .09);
+    --focus: #1a1a17;
+    --font-display: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
+    --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --wrap: 1180px;
+    --pad: clamp(20px, 4vw, 48px);
+    --ease: cubic-bezier(.22, .8, .24, 1);
+  }
+
+  html[data-mode="dark"] {
+    --paper: #141413;
+    --surface: #1c1b19;
+    --ink: #f2f1ec;
+    --ink-2: #b8b6ae;
+    --ink-3: #9c9a92;
+    --seal: #d8563c;
+    --seal-soft: rgba(216, 86, 60, .14);
+    --success: #4fb894;
+    --warn: #e0a340;
+    --warn-soft: rgba(224, 163, 64, .12);
+    --line: rgba(242, 241, 236, .13);
+    --line-strong: rgba(242, 241, 236, .24);
+    --fill: rgba(242, 241, 236, .055);
+    --fill-strong: rgba(242, 241, 236, .1);
+    --focus: #f2f1ec;
   }
 
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
   img { max-width: 100%; height: auto; display: block; }
+  a { color: inherit; }
+  ::selection { background: var(--seal); color: #fff; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
-  ::selection {
-    background: var(--tone-bg-selected);
-    color: var(--tone-ink);
+  .wrap {
+    width: 100%;
+    max-width: var(--wrap);
+    margin: 0 auto;
+    padding-inline: var(--pad);
   }
 
-  .site-header {
+  .mono { font-family: var(--font-mono); }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  /* ---------- 顶栏 ---------- */
+  .site-head {
     position: sticky;
-    top: var(--tone-space-3);
-    z-index: var(--tone-z-header);
-    border: 1px solid var(--tone-border);
-    border-radius: var(--tone-radius-lg);
-    padding: var(--tone-space-2) var(--tone-space-3);
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
   }
-
-  .site-header-inner {
+  .site-head-inner {
     display: flex;
     align-items: center;
-    gap: var(--tone-space-2);
-    min-height: var(--tone-control-h);
+    gap: 24px;
+    min-height: 64px;
   }
-
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: var(--tone-space-2);
-    color: var(--tone-ink);
-    font-family: var(--tone-font-display);
-    font-size: var(--tone-text-lg);
-    font-weight: var(--tone-weight-semibold);
+    gap: 10px;
     text-decoration: none;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -.01em;
     white-space: nowrap;
   }
-
-  .brand-mark {
-    display: block;
-    flex: none;
-    width: var(--tone-control-h);
-    height: var(--tone-control-h);
-    border-radius: var(--tone-radius-md);
-    object-fit: contain;
-  }
-
-  .site-nav {
+  .brand img { width: 26px; height: 26px; }
+  .nav {
     display: flex;
     align-items: center;
-    gap: var(--tone-space-2);
+    gap: 6px;
     margin-inline-start: auto;
   }
-
-  .site-nav a {
+  .nav a, .mode-toggle {
     display: inline-flex;
     align-items: center;
-    min-height: var(--tone-control-h);
-    padding: 0 var(--tone-space-3);
-    border-radius: var(--tone-radius-md);
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
-    text-decoration: none;
-    transition: background-color var(--tone-dur-micro) var(--tone-ease-out), color var(--tone-dur-micro) var(--tone-ease-out);
-  }
-
-  .site-nav a:hover {
-    background: var(--tone-bg-subtle);
-    color: var(--tone-ink);
-  }
-
-  .header-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--tone-space-5);
-  }
-
-  .mobile-menu {
-    display: none;
-    position: relative;
-    margin-inline-start: auto;
-    padding: 0;
+    min-height: 36px;
+    padding: 0 12px;
     border: 0;
+    border-radius: 8px;
     background: none;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color .18s var(--ease), color .18s var(--ease);
   }
+  .nav a:hover, .mode-toggle:hover { background: var(--fill); color: var(--ink); }
+  .nav a.btn { background: none; color: var(--ink); padding: 0 14px; border: 1px solid var(--line-strong); }
+  .nav a.btn:hover { background: var(--fill); color: var(--ink); opacity: 1; }
+  section[id] { scroll-margin-top: 72px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform .18s var(--ease), opacity .18s var(--ease);
+  }
+  .btn:hover { opacity: .88; }
+  .btn:active { transform: translateY(1px); }
+  .btn-sm { min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
+  .btn svg { flex: none; }
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--ink-2);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .text-link:hover { color: var(--ink); border-bottom-color: var(--ink); }
 
+  .mobile-menu { display: none; position: relative; margin-inline-start: auto; }
   .mobile-menu summary {
     display: grid;
     place-items: center;
-    width: var(--tone-control-h);
-    height: var(--tone-control-h);
+    width: 40px;
+    height: 40px;
     list-style: none;
-    border-radius: var(--tone-radius-md);
-    color: var(--tone-ink-secondary);
+    border-radius: 8px;
+    color: var(--ink-2);
+    cursor: pointer;
   }
-
   .mobile-menu summary::-webkit-details-marker { display: none; }
-
   .mobile-menu-panel {
     position: absolute;
-    inset-inline-end: 0;
-    top: calc(100% + var(--tone-space-2));
-    z-index: var(--tone-z-popover);
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 30;
     min-width: 220px;
     display: grid;
-    gap: var(--tone-space-1);
-    padding: var(--tone-space-2);
-    border: 1px solid var(--tone-border-strong);
-    border-radius: var(--tone-radius-lg);
-    background: var(--tone-bg-popover);
-    box-shadow: var(--tone-shadow-popover);
+    gap: 2px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .12);
   }
-
   .mobile-menu:not([open]) .mobile-menu-panel { display: none; }
-
-  .mobile-menu-panel a {
+  .mobile-menu-panel a, .mobile-menu-panel button {
     display: flex;
     align-items: center;
-    min-height: var(--tone-control-h);
-    padding: 0 var(--tone-space-3);
-    border-radius: var(--tone-radius-md);
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
     text-decoration: none;
+    cursor: pointer;
   }
+  .mobile-menu-panel a:hover, .mobile-menu-panel button:hover { background: var(--fill); color: var(--ink); }
 
-  .mobile-menu-panel a:hover {
-    background: var(--tone-bg-subtle);
-    color: var(--tone-ink);
-  }
-
-  .site-main {
-    gap: var(--tone-space-12);
-    padding-block: var(--tone-space-8) var(--tone-space-12);
-  }
-
-  .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  /* ---------- 首屏 ---------- */
+  .hero { padding-block: clamp(40px, 7vh, 84px) clamp(40px, 7vh, 72px); }
+  .kicker {
+    display: inline-flex;
     align-items: center;
-    gap: clamp(var(--tone-space-6), 5vw, var(--tone-space-16));
+    gap: 8px;
+    color: var(--ink-3);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: .06em;
   }
-
-  .hero-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--tone-space-5);
-    min-width: 0;
+  .kicker::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--seal);
   }
-
-  .hero-lead {
-    max-width: 36em;
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-lg);
-    line-height: var(--tone-leading-relaxed);
+  .hero h1 {
+    margin: 18px 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(42px, 7.4vw, 108px);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -.02em;
+    text-wrap: balance;
   }
-
-  .hero-actions {
+  .hero h1 .seal-dot { color: var(--seal); }
+  .hero-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--tone-space-3);
-  }
-
-  .hero-facts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--tone-space-4);
-    width: 100%;
-    margin: var(--tone-space-2) 0 0;
-    padding-top: var(--tone-space-4);
-    border-top: 1px solid var(--tone-border);
-  }
-
-  .hero-fact dt {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
-    font-weight: var(--tone-weight-medium);
-  }
-
-  .hero-fact dd {
-    margin: var(--tone-space-1) 0 0;
-    color: var(--tone-ink);
-    font-size: var(--tone-text-base);
-    font-weight: var(--tone-weight-medium);
-    line-height: var(--tone-leading-snug);
-  }
-
-  .app-preview {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tone-space-4);
-    min-width: 0;
-  }
-
-  .preview-card { --tone-card-p: var(--tone-space-5); overflow: hidden; }
-
-  .preview-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--tone-space-3);
-    padding: var(--tone-space-3) var(--tone-space-5);
-    border-bottom: 1px solid var(--tone-border);
-  }
-
-  .preview-title {
-    color: var(--tone-ink);
-    font-size: var(--tone-text-base);
-    font-weight: var(--tone-weight-semibold);
-    line-height: var(--tone-leading-snug);
-  }
-
-  .preview-meta {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
-  }
-
-  .preview-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tone-space-4);
-    padding: var(--tone-space-5);
-  }
-
-  .preview-metrics {
-    display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--tone-space-4);
+    gap: 24px 48px;
+    margin-top: clamp(20px, 3vh, 32px);
   }
+  .hero-lead {
+    max-width: 34em;
+    margin: 0;
+    color: var(--ink-2);
+    font-size: clamp(15px, 1.3vw, 18px);
+    line-height: 1.75;
+  }
+  .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 
-  .preview-count {
+  .hero-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 48px;
+    margin: clamp(24px, 4vh, 40px) 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .hero-fact { display: flex; align-items: baseline; gap: 10px; padding-block: 4px; }
+  .hero-fact dt { color: var(--ink-3); font-size: 12px; }
+  .hero-fact dd { margin: 0; font-size: 13px; font-weight: 500; }
+
+  /* ---------- 装订台实样（首屏下半） ---------- */
+  .bench {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: clamp(24px, 4vw, 56px);
+    align-items: start;
+    margin-top: clamp(28px, 5vh, 48px);
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+  .bench-label {
     display: flex;
     align-items: baseline;
-    gap: var(--tone-space-2);
-  }
-
-  .preview-count strong {
-    color: var(--tone-ink);
-    font-family: var(--tone-font-display);
-    font-size: var(--tone-text-display-sm);
-    font-weight: var(--tone-weight-semibold);
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .preview-count span {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-caption);
-  }
-
-  .preview-percent {
-    color: var(--tone-accent-ink);
-    font-family: var(--tone-font-display);
-    font-size: var(--tone-text-display-sm);
-    font-weight: var(--tone-weight-semibold);
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .preview-facts {
-    display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
-    gap: var(--tone-space-2) var(--tone-space-4);
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+  .bench-label strong { font-size: 14px; font-weight: 600; }
+  .bench-label span { color: var(--ink-3); font-size: 12px; }
+
+  .tape { list-style: none; margin: 0; padding: 0; }
+  .tape li {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 34px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .tape li:last-child { border-bottom: 0; }
+  .tape .mk { display: flex; align-items: center; justify-content: center; color: var(--success); }
+  .tape .mk .ico { width: 12px; height: 12px; display: block; }
+  .tape .mk.mk-dot { color: var(--ink-3); }
+  .tape .ch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tape .du { color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; text-align: right; }
+  .tape li.is-new { animation: tape-in .5s var(--ease); }
+  @keyframes tape-in {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: none; }
   }
 
-  .tone-progress-bar { background-color: var(--tone-ink-secondary); }
-
-  .preview-footer {
-    justify-content: space-between;
-    padding: var(--tone-space-3) var(--tone-space-5);
-    border-top: 1px solid var(--tone-border);
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
-  }
-
-  .log-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+  .result { display: flex; align-items: flex-start; gap: 20px; }
+  .cover {
+    flex: none;
+    width: 118px;
+    aspect-ratio: 3 / 4;
     display: flex;
     flex-direction: column;
+    justify-content: space-between;
+    padding: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px 8px 8px 4px;
+    background: var(--surface);
+    box-shadow: inset 5px 0 0 var(--fill-strong), 0 14px 28px -18px rgba(0, 0, 0, .35);
   }
+  .cover-title { font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.25; }
+  .cover-meta { color: var(--ink-3); font-size: 10px; line-height: 1.5; }
+  .cover-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--seal); margin-bottom: 2px; }
+  .result-info { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .result-info .file { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
+  .result-info .pct { font-size: 28px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; }
+  .result-info .sub { color: var(--ink-3); font-size: 12px; }
+  .result-info .bar {
+    width: 100%;
+    min-width: 140px;
+    height: 6px;
+    margin-top: 4px;
+    border-radius: 3px;
+    background: var(--fill-strong);
+    overflow: hidden;
+  }
+  .result-info .bar i { display: block; height: 100%; width: 57.04%; border-radius: 3px; background: var(--ink); }
 
-  .log-row {
+  /* ---------- 通用区块 ---------- */
+  .section { padding-block: clamp(64px, 11vh, 128px); }
+  .section + .section { border-top: 1px solid var(--line); }
+  .section-head { max-width: 46rem; }
+  .section-head h2 {
+    margin: 14px 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(30px, 4vw, 54px);
+    font-weight: 600;
+    line-height: 1.18;
+    letter-spacing: -.015em;
+    text-wrap: balance;
+  }
+  .section-head p {
+    margin: 18px 0 0;
+    max-width: 38em;
+    color: var(--ink-2);
+    font-size: clamp(15px, 1.2vw, 17px);
+    line-height: 1.75;
+  }
+  .section-head .fine { margin-top: 10px; color: var(--ink-3); font-size: 12px; }
+  .section-title {
+    margin: 14px 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(30px, 4vw, 54px);
+    font-weight: 600;
+    line-height: 1.18;
+    letter-spacing: -.015em;
+    text-wrap: balance;
+  }
+  .section-lead {
+    margin: 18px 0 0;
+    max-width: 38em;
+    color: var(--ink-2);
+    font-size: clamp(15px, 1.2vw, 17px);
+    line-height: 1.75;
+  }
+  .split .section-title { font-size: clamp(28px, 3.1vw, 44px); }
+
+  /* ---------- 怎么用：滚动装置 ---------- */
+  .how { position: relative; border-top: 1px solid var(--line); }
+  .how-pin {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: 32px;
+  }
+  .how-head { max-width: 46rem; }
+  .how-head h2 {
+    margin: 12px 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(28px, 3.6vw, 48px);
+    font-weight: 600;
+    line-height: 1.18;
+    letter-spacing: -.015em;
+    text-wrap: balance;
+  }
+  .how-head p { margin: 12px 0 0; max-width: 36em; color: var(--ink-2); font-size: 15px; line-height: 1.7; }
+  .how-stage {
+    position: relative;
     display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    gap: var(--tone-space-3);
-    padding: var(--tone-space-2) 0;
-    border-bottom: 1px solid var(--tone-border-subtle);
-    color: var(--tone-ink);
-    font-size: var(--tone-text-caption);
+    gap: clamp(24px, 4vw, 64px);
+    min-height: clamp(340px, 52vh, 480px);
+    margin-top: 16px;
   }
-
-  .log-row:last-child { border-bottom: 0; }
-
-  .log-row .mk {
-    color: var(--tone-success-ink);
-    font-family: var(--tone-font-mono);
-    font-size: var(--tone-text-sm);
-    text-align: center;
-  }
-
-  .log-main {
+  .how-readout { min-width: 0; }
+  .how-num {
     display: flex;
     align-items: baseline;
-    gap: var(--tone-space-3);
-    min-width: 0;
-  }
-
-  .log-row time,
-  .log-row .du {
-    color: var(--tone-ink-muted);
-    font-family: var(--tone-font-mono);
-    font-size: var(--tone-text-sm);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .log-row .ch {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .log-row .du { text-align: right; }
-
-  .log-row.bad {
-    background: var(--tone-warning-soft);
-  }
-
-  .log-row.bad .mk,
-  .log-row.bad .du {
-    color: var(--tone-warning-ink);
-  }
-
-  .site-section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tone-space-6);
-    min-width: 0;
-  }
-
-  .section-intro {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--tone-space-3);
-    max-width: 48rem;
-  }
-
-  .section-intro h2 {
-    margin: 0;
-    font-size: var(--tone-text-display-sm);
-    line-height: var(--tone-leading-tight);
-    letter-spacing: var(--tone-tracking-heading);
-  }
-
-  .section-intro p {
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-lg);
-    line-height: var(--tone-leading-relaxed);
-  }
-
-  .section-intro .fine {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-caption);
-    line-height: var(--tone-leading-normal);
-  }
-
-  .flow-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: stretch;
-    gap: var(--tone-space-4);
-  }
-
-  .flow-card { --tone-card-p: var(--tone-space-5); }
-
-  .flow-arrow {
-    display: grid;
-    place-items: center;
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-2xl);
+    gap: 10px;
+    font-family: var(--font-display);
     line-height: 1;
   }
-
-  .url-field {
-    display: flex;
-    align-items: center;
-    gap: var(--tone-space-2);
-    min-height: var(--tone-control-h-lg);
-    padding: 0 var(--tone-space-3);
+  .how-num strong { font-size: clamp(56px, 8vw, 104px); font-weight: 500; letter-spacing: -.03em; }
+  .how-num span { color: var(--ink-3); font-family: var(--font-ui); font-size: 14px; }
+  .how-bar {
+    height: 6px;
+    margin: 22px 0 18px;
+    border-radius: 3px;
+    background: var(--fill-strong);
     overflow: hidden;
-    color: var(--tone-ink);
-    font-family: var(--tone-font-mono);
-    font-size: var(--tone-text-sm);
+  }
+  .how-bar i { display: block; height: 100%; width: 100%; border-radius: 3px; background: var(--ink); transform-origin: left center; transform: scaleX(0); }
+  html:not(.js) .stack { display: none; }
+  html:not(.js) .how-bar i { transform: scaleX(1); }
+  html:not(.js) .how-phases span:first-child { opacity: 0; }
+  html:not(.js) .how-phases span:last-child { opacity: 1; }
+  .how-phases { position: relative; min-height: 28px; font-size: 14px; }
+  .how-phases span {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-2);
+    opacity: 0;
     white-space: nowrap;
   }
+  .how-phases span::before { content: ""; width: 14px; height: 1px; background: var(--ink-3); }
+  .how-phases span:first-child { opacity: 1; }
 
-  .url-field span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .flow-note {
-    margin-top: var(--tone-space-3);
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-caption);
-  }
-
-  .badge-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--tone-space-2);
-    margin-top: var(--tone-space-4);
-  }
-
-  .tape-card {
-    --tone-card-p: 0px;
-    overflow: hidden;
-  }
-
-  .tape-head {
+  .how-scene { position: relative; display: grid; place-items: center; height: clamp(300px, 46vh, 420px); min-width: 0; }
+  .stack { position: absolute; inset: 0; display: grid; place-items: center; }
+  .stack-inner { position: relative; width: min(360px, 86%); height: 230px; }
+  .stack .strip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    width: auto;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--tone-space-2) var(--tone-space-3);
-    padding: var(--tone-space-3) var(--tone-space-5);
-    border-bottom: 1px solid var(--tone-border);
+    justify-content: space-between;
+    gap: 12px;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--ink-2);
+    font-size: 11px;
+    box-shadow: 0 1px 0 var(--fill-strong), inset 0 -1px 0 var(--line);
+    transform-origin: center;
+    white-space: nowrap;
   }
-
-  .tape-sub {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
+  .stack .strip:nth-child(even) { right: 5px; }
+  .stack .strip:first-child { box-shadow: inset 2px 0 0 var(--seal), 0 1px 0 var(--fill-strong), inset 0 -1px 0 var(--line); }
+  .stack .strip b { color: var(--ink); font-weight: 500; }
+  .stack .strip i { color: var(--ink-3); font-family: var(--font-mono); font-style: normal; font-size: 10px; }
+  .book {
+    position: relative;
+    width: clamp(140px, 20vh, 186px);
+    aspect-ratio: 3 / 4;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px 10px 10px 4px;
+    background: var(--surface);
+    box-shadow: inset 7px 0 0 var(--fill-strong), 0 24px 48px -28px rgba(0, 0, 0, .45);
+    opacity: 1;
   }
+  .book-title { font-family: var(--font-display); font-size: 18px; font-weight: 600; line-height: 1.25; }
+  .book-meta { color: var(--ink-3); font-size: 11px; line-height: 1.6; }
+  .book-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--seal); margin-bottom: 4px; }
 
-  .tape-list { padding: 0 var(--tone-space-5); }
+  /* ---------- 断点续传 ---------- */
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(32px, 6vw, 88px);
+  }
+  .fact-list { margin: 28px 0 0; padding: 0; }
+  .fact-list div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+  .fact-list div:last-child { border-bottom: 1px solid var(--line); }
+  .fact-list dt { color: var(--ink-3); font-size: 12px; }
+  .fact-list dd { margin: 0; font-size: 13px; font-weight: 500; text-align: right; }
 
+  .shelf { min-width: 0; }
+  .shelf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 4px; }
+  .shelf-head strong { font-size: 14px; font-weight: 600; }
+  .shelf-head span { color: var(--ink-3); font-size: 12px; }
+  .shelf-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .shelf-row:first-of-type { border-top: 1px solid var(--line); }
+  .shelf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .shelf-main strong { font-size: 14px; font-weight: 500; }
+  .shelf-meta { color: var(--ink-3); font-size: 12px; }
+  .shelf-row .bar { flex: none; width: 76px; height: 5px; border-radius: 3px; background: var(--fill-strong); overflow: hidden; }
+  .shelf-row .bar i { display: block; height: 100%; border-radius: 3px; background: var(--ink); }
+  .shelf-state { flex: none; width: 44px; text-align: right; color: var(--ink-3); font-size: 12px; }
+  .shelf-state.go { color: var(--ink); font-weight: 500; }
+
+  /* ---------- 限流 ---------- */
+  .blocked-wrap { max-width: 820px; margin: 0 auto; }
+  .tape-box { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tape-box-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+  .tape-box-head strong { font-size: 13px; font-weight: 600; }
+  .tape-box-head span { color: var(--ink-3); font-size: 12px; }
+  .tape-box .tape li { grid-template-columns: 18px 64px minmax(0, 1fr) auto; }
+  .tape-box .tape time { color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; }
+  .tape-box .tape li.bad { background: var(--warn-soft); border-radius: 4px; padding-inline: 8px; }
+  .tape-box .tape li.bad .mk, .tape-box .tape li.bad .du { color: var(--warn); }
   .tape-foot {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--tone-space-3);
-    padding: var(--tone-space-3) var(--tone-space-5);
-    border-top: 1px solid var(--tone-border);
+    gap: 12px 24px;
+    margin-top: 10px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
   }
-
-  .tape-status {
-    color: var(--tone-ink);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .resume-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: clamp(var(--tone-space-6), 5vw, var(--tone-space-16));
-  }
-
-  .resume-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--tone-space-4);
-    min-width: 0;
-  }
-
-  .resume-copy h2 {
-    margin: 0;
-    font-size: var(--tone-text-display-sm);
-    line-height: var(--tone-leading-tight);
-    letter-spacing: var(--tone-tracking-heading);
-  }
-
-  .resume-copy p {
-    max-width: 36em;
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-base);
-    line-height: var(--tone-leading-relaxed);
-  }
-
-  .fact-list {
-    width: 100%;
-    margin: var(--tone-space-2) 0 0;
-  }
-
-  .fact-list div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--tone-space-4);
-    padding: var(--tone-space-3) 0;
-    border-top: 1px solid var(--tone-border);
-  }
-
-  .fact-list div:last-child { border-bottom: 1px solid var(--tone-border); }
-
-  .fact-list dt {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
-  }
-
-  .fact-list dd {
-    margin: 0;
-    color: var(--tone-ink);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
-    text-align: right;
-  }
-
-  .shelf-card { --tone-card-p: var(--tone-space-5); }
-
-  .shelf-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tone-space-1);
-    padding-top: var(--tone-space-3);
-  }
-
-  .shelf-row {
+  .tape-status { font-size: 13px; font-weight: 500; }
+  .tape-btn {
+    display: inline-flex;
     align-items: center;
-    gap: var(--tone-space-3);
-    padding-inline: var(--tone-space-3);
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
   }
+  .tape-btn:hover { background: var(--fill); }
+  .tape-btn:disabled { opacity: .45; cursor: default; }
 
-  .shelf-main {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: var(--tone-space-1);
-    min-width: 0;
-  }
-
-  .shelf-main strong {
-    color: var(--tone-ink);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
-  }
-
-  .shelf-meta {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .shelf-progress { margin-top: var(--tone-space-1); }
-
-  .formats-grid {
+  /* ---------- 成品 ---------- */
+  .formats {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--tone-space-4);
+    gap: clamp(20px, 3vw, 40px);
+    margin-top: 40px;
   }
-
-  .format-card { overflow: hidden; }
-
-  .format-cover {
+  .format { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .format-slab {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: var(--tone-space-4);
-    min-height: 176px;
-    padding: var(--tone-space-5);
-    border-bottom: 1px solid var(--tone-border);
-    background: var(--tone-bg-subtle);
-    color: var(--tone-ink);
+    aspect-ratio: 4 / 3;
+    padding: 20px;
+    border-radius: 4px 10px 10px 4px;
+    background: var(--surface);
+    box-shadow: inset 6px 0 0 var(--fill-strong);
   }
+  .format-slab[data-format="txt"] { background: var(--fill); box-shadow: inset 6px 0 0 var(--line); }
+  .format-slab[data-format="azw3"] { background: var(--seal-soft); box-shadow: inset 6px 0 0 var(--seal); }
+  .format-slab .tag { color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; }
+  .format-slab h3 { margin: auto 0 0; font-family: var(--font-display); font-size: 22px; font-weight: 600; line-height: 1.2; }
+  .format-slab .meta { color: var(--ink-3); font-size: 11px; }
+  .format p { margin: 0; font-size: 13px; line-height: 1.65; }
+  .format p.use { color: var(--ink-3); font-size: 12px; }
+  .slab-deco { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .slab-deco i { display: block; height: 1px; background: var(--line-strong); }
+  .slab-deco i:nth-child(2) { width: 68%; }
+  .slab-deco i:nth-child(3) { width: 42%; }
+  .slab-text { margin-top: 14px; color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; line-height: 1.9; }
+  .slab-badge { margin-top: 14px; color: var(--ink-2); font-size: 11px; font-weight: 500; letter-spacing: .04em; }
 
-  .format-cover[data-format="txt"] {
-    background: var(--tone-bg-stage);
-    color: var(--tone-ink);
-  }
-
-  .format-cover[data-format="azw3"] {
-    background: var(--tone-bg-selected);
-    color: var(--tone-ink);
-  }
-
-  .format-cover h3 {
-    margin: 0;
-    color: inherit;
-    font-family: var(--tone-font-display);
-    font-size: var(--tone-text-xl);
-    font-weight: var(--tone-weight-semibold);
-    line-height: var(--tone-leading-snug);
-  }
-
-  .format-meta {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--tone-space-3);
-    color: inherit;
-    font-size: var(--tone-text-sm);
-  }
-
-  .format-card .tone-card-body p {
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-caption);
-    line-height: var(--tone-leading-normal);
-  }
-
-  .format-card .tone-card-body .format-use {
-    margin-top: var(--tone-space-2);
-    color: var(--tone-ink-muted);
-  }
-
-  .format-tree-card { --tone-card-p: var(--tone-space-5); }
-
-  .format-tree-card .tone-code-block {
-    margin: 0;
-    white-space: pre-wrap;
-  }
-
-  .format-note {
-    margin-top: var(--tone-space-3);
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-caption);
-    line-height: var(--tone-leading-normal);
-  }
-
-  .sites-layout {
+  .tree {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
     display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    gap: clamp(24px, 5vw, 72px);
     align-items: start;
-    gap: clamp(var(--tone-space-6), 5vw, var(--tone-space-16));
   }
-
-  .sites-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--tone-space-4);
-  }
-
-  .site-card { --tone-card-p: var(--tone-space-5); }
-
-  .site-title-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--tone-space-2);
-  }
-
-  .site-domain {
-    font-family: var(--tone-font-mono);
-    font-size: var(--tone-text-sm);
-  }
-
-  .site-card .tone-card-body p {
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-caption);
-    line-height: var(--tone-leading-normal);
-  }
-
-  .end-card {
-    --tone-card-p: var(--tone-space-10);
-    align-items: center;
-    text-align: center;
-  }
-
-  .end-stack {
-    align-items: center;
-    max-width: 42rem;
-  }
-
-  .end-stack h2 {
+  .tree h3 { margin: 0 0 10px; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
+  .tree p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.7; }
+  .tree pre {
     margin: 0;
-    font-size: var(--tone-text-display-sm);
-    line-height: var(--tone-leading-tight);
-    letter-spacing: var(--tone-tracking-heading);
+    padding: 20px 22px;
+    border-left: 2px solid var(--seal);
+    background: var(--surface);
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.8;
+    overflow-x: auto;
+    white-space: pre;
   }
+  .tree pre b { color: var(--ink); font-weight: 500; }
 
-  .end-stack p {
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-base);
-    line-height: var(--tone-leading-relaxed);
+  /* ---------- 站点 ---------- */
+  .sites { margin-top: 36px; border-top: 1px solid var(--line); }
+  .site-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px 24px;
+    padding: 20px 4px;
+    border-bottom: 1px solid var(--line);
+    transition: background-color .18s var(--ease);
   }
+  .site-row:hover { background: var(--fill); }
+  .site-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  .site-name strong { font-family: var(--font-display); font-size: 22px; font-weight: 600; }
+  .site-name .domain { color: var(--ink-3); font-family: var(--font-mono); font-size: 12px; }
+  .site-note { grid-column: 1 / -1; margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.6; }
+  .site-tag { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
 
-  .site-footer {
+  /* ---------- 结尾 ---------- */
+  .end { text-align: center; padding-block: clamp(72px, 14vh, 150px); border-top: 1px solid var(--line); }
+  .end img { width: 40px; height: 40px; margin: 0 auto 22px; }
+  .end h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(32px, 5vw, 64px);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -.015em;
+  }
+  .end p { margin: 18px auto 0; max-width: 32em; color: var(--ink-2); font-size: 15px; line-height: 1.7; }
+  .end-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 28px; margin-top: 30px; }
+  .end .ver { margin-top: 26px; color: var(--ink-3); font-size: 12px; letter-spacing: .04em; }
+
+  /* ---------- 页脚 ---------- */
+  .site-foot {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: var(--tone-space-4);
-    padding-top: var(--tone-space-5);
-    border-top: 1px solid var(--tone-border);
+    gap: 16px 32px;
+    padding-block: 28px 40px;
+    border-top: 1px solid var(--line);
   }
+  .foot-main { display: flex; flex-direction: column; gap: 4px; }
+  .foot-main strong { font-size: 13px; font-weight: 500; }
+  .foot-main span { color: var(--ink-3); font-size: 12px; }
+  .foot-nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  .foot-nav a { color: var(--ink-2); font-size: 12px; text-decoration: none; }
+  .foot-nav a:hover { color: var(--ink); }
 
-  .footer-main {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tone-space-1);
-  }
-
-  .footer-main strong {
-    color: var(--tone-ink);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
-  }
-
-  .footer-main span {
-    color: var(--tone-ink-muted);
-    font-size: var(--tone-text-sm);
-  }
-
-  .footer-nav {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--tone-space-4);
-  }
-
-  .footer-nav a {
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-caption);
-    font-weight: var(--tone-weight-medium);
-    text-decoration: none;
-    transition: color var(--tone-dur-micro) var(--tone-ease-out);
-  }
-
-  .footer-nav a:hover { color: var(--tone-ink); }
-
-  .site-nav a:focus-visible,
-  .mobile-menu summary:focus-visible,
-  .mobile-menu-panel a:focus-visible,
-  .footer-nav a:focus-visible {
-    outline: 2px solid var(--tone-ring);
-    outline-offset: 2px;
-    box-shadow: var(--tone-shadow-focus);
-  }
-
-  @media (max-width: 1080px) {
-    .hero { grid-template-columns: minmax(0, 1fr); }
-    .app-preview { max-width: 720px; }
-    .resume-grid,
-    .sites-layout { grid-template-columns: minmax(0, 1fr); }
-  }
-
+  /* ---------- 响应式 ---------- */
   @media (max-width: 960px) {
-    .site-nav { display: none; }
+    .nav { display: none; }
     .mobile-menu { display: block; }
-    .header-actions { margin-inline-start: 0; }
-    .formats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .format-tree-card { grid-column: 1 / -1; }
+    .bench { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .formats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tree { grid-template-columns: minmax(0, 1fr); }
+    .how-stage { grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; }
+    .how-scene { height: 300px; }
+    .stack-inner { height: 182px; }
+    .stack .strip { height: 22px; font-size: 10px; }
   }
-
-  @media (max-width: 720px) {
-    .site-main { gap: var(--tone-space-10); padding-block: var(--tone-space-6) var(--tone-space-10); }
-    .hero-facts { grid-template-columns: minmax(0, 1fr); }
-    .flow-grid { grid-template-columns: minmax(0, 1fr); }
-    .flow-arrow { display: none; }
-    .formats-grid,
-    .sites-grid { grid-template-columns: minmax(0, 1fr); }
-    .tape-list,
-    .tape-head,
-    .tape-foot { padding-inline: var(--tone-space-4); }
-    .log-row { grid-template-columns: 20px minmax(0, 1fr) auto; }
-    .log-main { flex-wrap: wrap; gap: var(--tone-space-1) var(--tone-space-2); }
-    .log-row time { width: 100%; }
-    .site-header { padding-inline: var(--tone-space-2); }
-    .header-download { display: none; }
-    .site-footer { align-items: flex-start; flex-direction: column; }
-    .end-card { --tone-card-p: var(--tone-space-6); }
-  }
-
-  @media (max-width: 480px) {
-    .brand { font-size: var(--tone-text-base); }
-    .brand-mark { width: var(--tone-control-h-sm); height: var(--tone-control-h-sm); }
+  @media (max-width: 640px) {
+    .site-head-inner { min-height: 56px; }
+    .hero h1 { font-size: clamp(36px, 11vw, 52px); }
     .hero-actions { width: 100%; }
-    .hero-actions .tone-btn { width: 100%; justify-content: center; }
-    .preview-toolbar,
-    .preview-body,
-    .preview-footer { padding-inline: var(--tone-space-4); }
-    .preview-count strong,
-    .preview-percent { font-size: var(--tone-text-2xl); }
-    .preview-metrics { align-items: flex-start; flex-direction: column; gap: var(--tone-space-2); }
+    .hero-actions .btn { flex: 1 1 auto; }
+    .hero-facts { flex-direction: column; gap: 2px; }
+    .formats { grid-template-columns: minmax(0, 1fr); }
+    .result { flex-direction: column; }
+    .tape-box .tape li { grid-template-columns: 16px minmax(0, 1fr) auto; }
+    .tape-box .tape time { display: none; }
+    .how-num strong { font-size: 56px; }
+    .site-name strong { font-size: 19px; }
   }
-
   @media (prefers-reduced-motion: reduce) {
-    * { scroll-behavior: auto !important; }
-    .site-nav a,
-    .footer-nav a { transition: none; }
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   }
 </style>
 </head>
-<body class="tone-app">
-
-<div class="tone-page" data-width="editorial">
-
-  <header class="site-header tone-glass-bar" id="top">
-    <div class="site-header-inner">
-      <a class="brand tone-focus" href="#top" aria-label="Just Novel 首页">
-        <img class="brand-mark" src="assets/icon.png" alt="" width="32" height="32" aria-hidden="true">
-        <span>Just Novel</span>
+<body>
+<header class="site-head">
+  <div class="wrap site-head-inner">
+    <a class="brand" href="#top" aria-label="Just Novel 首页">
+      <img src="assets/icon.png" alt="" width="26" height="26">
+      <span>Just Novel</span>
+    </a>
+    <nav class="nav" aria-label="主导航">
+      <a href="#how">怎么用</a>
+      <a href="#resume">断点续传</a>
+      <a href="#formats">导出格式</a>
+      <button class="mode-toggle" id="mode-toggle" type="button" aria-pressed="false">深色模式</button>
+      <a class="btn btn-sm" href="https://github.com/justdoswift/justnovel/releases/latest">
+        下载 macOS 版
+        <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.4v9.2"/><path d="m5.4 7.8 3.6 3.6 3.6-3.6"/><path d="M3.3 14.8h11.4"/></svg>
       </a>
-
-      <nav class="site-nav" aria-label="主导航">
-        <a class="tone-focus" href="#how">怎么用</a>
-        <a class="tone-focus" href="#resume">断点续传</a>
-        <a class="tone-focus" href="#formats">导出格式</a>
-      </nav>
-
-      <div class="header-actions">
-        <button class="tone-btn" data-variant="ghost" data-size="sm" id="theme-toggle" type="button" aria-label="切换到深色模式" aria-pressed="false">深色模式</button>
-        <a class="tone-btn header-download" data-variant="primary" data-size="sm" href="https://github.com/justdoswift/justnovel/releases/latest">
-          下载 macOS 版
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2v8.1"/><path d="m4.9 6.9 3.1 3.1 3.1-3.1"/><path d="M3 13.3h10"/></svg>
-        </a>
+    </nav>
+    <details class="mobile-menu">
+      <summary aria-label="打开菜单">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6h13"/><path d="M3.5 10h13"/><path d="M3.5 14h13"/></svg>
+      </summary>
+      <div class="mobile-menu-panel">
+        <a href="#how">怎么用</a>
+        <a href="#resume">断点续传</a>
+        <a href="#formats">导出格式</a>
+        <button id="mode-toggle-mobile" type="button">深色模式</button>
+        <a href="https://github.com/justdoswift/justnovel/releases/latest">下载 macOS 版</a>
       </div>
+    </details>
+  </div>
+</header>
 
-      <details class="mobile-menu">
-        <summary aria-label="打开菜单">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6h13"/><path d="M3.5 10h13"/><path d="M3.5 14h13"/></svg>
-        </summary>
-        <div class="mobile-menu-panel tone-glass-floating">
-          <a href="#how">怎么用</a>
-          <a href="#resume">断点续传</a>
-          <a href="#formats">导出格式</a>
-          <a href="https://github.com/justdoswift/justnovel/releases/latest">下载 macOS 版</a>
-        </div>
-      </details>
-    </div>
-  </header>
+<main id="top">
 
-  <main class="tone-stack site-main">
-
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <span class="tone-eyebrow">macOS 应用 · 免费开源 · 0.5.17</span>
-        <h1 id="hero-title" class="tone-display-title">三千章的连载，<br>装订成一册书。</h1>
+  <section class="hero">
+    <div class="wrap">
+      <span class="kicker">macOS 应用 · 免费开源 · 0.5.17</span>
+      <h1>三千章的连载，<br>装订成一册书<span class="seal-dot">。</span></h1>
+      <div class="hero-row">
         <p class="hero-lead">粘贴一个目录页地址，它一章一章读完，装订成带目录和封面的 EPUB。关掉也不丢进度，站点拦它就自己等一会儿。</p>
         <div class="hero-actions">
-          <a class="tone-btn" data-variant="primary" data-size="lg" href="https://github.com/justdoswift/justnovel/releases/latest">
+          <a class="btn" href="https://github.com/justdoswift/justnovel/releases/latest">
             下载 macOS 版
             <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.4v9.2"/><path d="m5.4 7.8 3.6 3.6 3.6-3.6"/><path d="M3.3 14.8h11.4"/></svg>
           </a>
-          <a class="tone-btn" data-variant="ghost" data-size="lg" href="https://github.com/justdoswift/justnovel">在 GitHub 上看源码 ↗</a>
-        </div>
-        <dl class="hero-facts">
-          <div class="hero-fact">
-            <dt>四个站</dt>
-            <dd>69 书吧 · 飘天文学 · 思兔 · 笔趣阁</dd>
-          </div>
-          <div class="hero-fact">
-            <dt>三种文件</dt>
-            <dd>EPUB · TXT · AZW3</dd>
-          </div>
-        </dl>
-      </div>
-
-      <div class="app-preview" aria-label="下载中的窗口示例">
-        <div class="tone-card preview-card">
-          <div class="preview-toolbar">
-            <div>
-              <div class="preview-title">修真四万年</div>
-              <div class="preview-meta">卧牛真人 · 69 书吧</div>
-            </div>
-            <span class="tone-badge" data-tone="accent">正在下载</span>
-          </div>
-          <div class="preview-body">
-            <div class="preview-metrics">
-              <div class="preview-count">
-                <strong class="tone-tabular">2013</strong>
-                <span>/ 3529 章</span>
-              </div>
-              <div class="preview-percent tone-tabular">57.04%</div>
-            </div>
-            <div class="tone-progress" role="progressbar" aria-label="下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57">
-              <div class="tone-progress-bar" style="width:57.04%"></div>
-            </div>
-            <div class="preview-facts">
-              <span>当前：第 2014 章 回廊尽头</span>
-              <span class="tone-tabular">速度 12 章/分 · 剩余约 2 小时</span>
-            </div>
-            <ul class="log-list">
-              <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:20</time><span class="ch">第 2013 章 登临</span></span><span class="du">620 ms</span></li>
-              <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:17</time><span class="ch">第 2012 章 旧门</span></span><span class="du">410 ms</span></li>
-              <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:14</time><span class="ch">第 2011 章 名单</span></span><span class="du">780 ms</span></li>
-              <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:11</time><span class="ch">第 2010 章 空城</span></span><span class="du">505 ms</span></li>
-              <li class="log-row"><span class="mk">·</span><span class="log-main"><time>18:39:08</time><span class="ch">第 2009 章 断脉</span></span><span class="du">…</span></li>
-            </ul>
-          </div>
-          <div class="tone-card-footer preview-footer">
-            <span>已写入 修真四万年.epub.part</span>
-            <span class="tone-tabular">57%</span>
-          </div>
+          <a class="text-link" href="https://github.com/justdoswift/justnovel">在 GitHub 上看源码 ↗</a>
         </div>
       </div>
-    </section>
+      <dl class="hero-facts">
+        <div class="hero-fact"><dt>四个站</dt><dd>69 书吧 · 飘天文学 · 思兔 · 笔趣阁</dd></div>
+        <div class="hero-fact"><dt>三种文件</dt><dd>EPUB · TXT · AZW3</dd></div>
+        <div class="hero-fact"><dt>断点续传</dt><dd>合上电脑，接着读</dd></div>
+      </dl>
 
-    <section class="site-section" id="how" aria-labelledby="how-title">
-      <div class="section-intro">
-        <span class="tone-eyebrow">怎么用</span>
-        <h2 id="how-title" class="tone-display-heading">一个地址进去，一本书出来。</h2>
-        <p>不用注册，也不用把章节一章一章存下来。整本读完，它自己生成 EPUB：章节顺序、目录、封面、来源页都在里面。</p>
-      </div>
-
-      <div class="flow-grid">
-        <div class="tone-card flow-card">
-          <div class="tone-card-header">
-            <span class="tone-label">粘进来的</span>
-            <h3 class="tone-card-title">目录页地址</h3>
+      <div class="bench" aria-label="下载中的窗口示例">
+        <div>
+          <div class="bench-label">
+            <strong>修真四万年</strong>
+            <span>卧牛真人 · 69 书吧 · 3529 章</span>
           </div>
-          <div class="tone-card-body">
-            <div class="tone-field-surface url-field">
-              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="m11.8 11.8 3.6 3.6"/></svg>
-              <span>https://www.69shuba.com/book/45336/</span>
-            </div>
-            <p class="flow-note">书籍页、目录页、章节页都行，它自己找目录。</p>
-          </div>
-        </div>
-
-        <div class="flow-arrow" aria-hidden="true">→</div>
-
-        <div class="tone-card flow-card">
-          <div class="tone-card-header">
-            <span class="tone-label">装订出来的</span>
-            <h3 class="tone-card-title">修真四万年（《星域四万年》）.epub</h3>
-          </div>
-          <div class="tone-card-body">
-            <p>卧牛真人 · 3529 章 · 目录 · 封面 · 来源页</p>
-            <div class="badge-row">
-              <span class="tone-badge">EPUB 3</span>
-              <span class="tone-badge">1.9 MB</span>
-              <span class="tone-badge" data-tone="success">已导出</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="tone-card preview-card" role="group" aria-label="下载中的窗口示例">
-        <div class="preview-toolbar">
-          <div>
-            <div class="preview-title">修真四万年</div>
-            <div class="preview-meta">卧牛真人 · 69 书吧 · 首页 / 修真四万年</div>
-          </div>
-          <span class="tone-badge">正在下载 EPUB</span>
-        </div>
-        <div class="preview-body">
-          <div class="preview-metrics">
-            <div class="preview-count">
-              <strong class="tone-tabular">2013</strong>
-              <span>/ 3529 章</span>
-            </div>
-            <div class="preview-percent tone-tabular">57.04%</div>
-          </div>
-          <div class="tone-progress" role="progressbar" aria-label="下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57">
-            <div class="tone-progress-bar" style="width:57.04%"></div>
-          </div>
-          <div class="preview-facts">
-            <span>当前：第 2014 章 回廊尽头</span>
-            <span class="tone-tabular">速度 12 章/分 · 剩余约 2 小时</span>
-          </div>
-          <ul class="log-list">
-            <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:20</time><span class="ch">第 2013 章 登临</span></span><span class="du">620 ms</span></li>
-            <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:17</time><span class="ch">第 2012 章 旧门</span></span><span class="du">410 ms</span></li>
-            <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:14</time><span class="ch">第 2011 章 名单</span></span><span class="du">780 ms</span></li>
-            <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:11</time><span class="ch">第 2010 章 空城</span></span><span class="du">505 ms</span></li>
-            <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>18:39:08</time><span class="ch">第 2009 章 断脉</span></span><span class="du">1.4 秒</span></li>
-            <li class="log-row"><span class="mk">·</span><span class="log-main"><time>18:39:05</time><span class="ch">第 2008 章 火种</span></span><span class="du">…</span></li>
+          <ul class="tape" id="hero-tape">
+            <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><span class="ch">第 2013 章 登临</span><span class="du">620 毫秒</span></li>
+            <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><span class="ch">第 2012 章 旧门</span><span class="du">410 毫秒</span></li>
+            <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><span class="ch">第 2011 章 名单</span><span class="du">780 毫秒</span></li>
+            <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><span class="ch">第 2010 章 空城</span><span class="du">505 毫秒</span></li>
+            <li><span class="mk mk-dot"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="1.5" fill="currentColor"/></svg></span><span class="ch">第 2009 章 断脉</span><span class="du">…</span></li>
           </ul>
         </div>
-        <div class="tone-card-footer preview-footer">
-          <span>运行中 · 已写入 修真四万年.epub.part</span>
-          <span>暂停 · 停止</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="site-section" id="resume" aria-labelledby="resume-title">
-      <div class="resume-grid">
-        <div class="resume-copy">
-          <span class="tone-eyebrow">断点续传</span>
-          <h2 id="resume-title" class="tone-display-heading">三千章要跑很久。<br>合上电脑，进度还在。</h2>
-          <p>每读完一章就写进历史，停在哪儿、读完了哪些章、当时选的字体和封面，全都记着。下次点开那条记录，从断掉的那章接着读。</p>
-          <dl class="fact-list">
-            <div><dt>读到</dt><dd>第 2013 / 3529 章</dd></div>
-            <div><dt>已占用</dt><dd>1.8 MB · 每次 +420 ms</dd></div>
-            <div><dt>可以</dt><dd>暂停 · 关闭 · 重新导出</dd></div>
-          </dl>
-        </div>
-
-        <div class="tone-card shelf-card">
-          <div class="tone-card-header">
-            <span class="tone-label">书库 · 最近下载</span>
-            <h3 class="tone-card-title">四本书，一本还没读完</h3>
+        <div class="result">
+          <div class="cover" aria-hidden="true">
+            <div class="cover-title">修真四万年</div>
+            <div>
+              <div class="cover-dot"></div>
+              <div class="cover-meta">卧牛真人<br>3529 章 · EPUB</div>
+            </div>
           </div>
-          <div class="tone-card-body shelf-list">
-            <div class="tone-list-cell shelf-row" data-selected="true">
-              <span class="shelf-main">
-                <strong>修真四万年</strong>
-                <span class="shelf-meta">2013 / 3529</span>
-                <span class="tone-progress shelf-progress" aria-hidden="true"><span class="tone-progress-bar" style="display:block;width:57%"></span></span>
-              </span>
-              <span class="tone-badge" data-tone="accent">继续</span>
-            </div>
-            <div class="tone-list-cell shelf-row">
-              <span class="shelf-main"><strong>我的功法无限提升</strong><span class="shelf-meta">320 / 320</span></span>
-              <span class="tone-badge">导出</span>
-            </div>
-            <div class="tone-list-cell shelf-row">
-              <span class="shelf-main"><strong>神农道君</strong><span class="shelf-meta">611 / 611</span></span>
-              <span class="tone-badge">导出</span>
-            </div>
-            <div class="tone-list-cell shelf-row">
-              <span class="shelf-main"><strong>仙人消失之后</strong><span class="shelf-meta">188 / 188</span></span>
-              <span class="tone-badge">导出</span>
-            </div>
+          <div class="result-info">
+            <span class="file">修真四万年.epub.part</span>
+            <span class="pct tnum">57.04%</span>
+            <div class="bar" role="progressbar" aria-label="下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57"><i></i></div>
+            <span class="sub tnum">2013 / 3529 章 · 速度 12 章/分</span>
           </div>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="site-section" id="blocked" aria-labelledby="blocked-title">
-      <div class="section-intro">
-        <span class="tone-eyebrow">被拦下的时候</span>
-        <h2 id="blocked-title" class="tone-display-heading">站点限流，它自己等。</h2>
+  <section class="how" id="how">
+    <div class="how-pin">
+      <div class="wrap">
+        <div class="how-head">
+          <span class="kicker">怎么用</span>
+          <h2>一个地址进去，一本书出来。</h2>
+          <p>不用注册，也不用把章节一章一章存下来。整本书读完，它自己生成 EPUB：章节顺序、目录、封面、来源页都在里面。</p>
+        </div>
+        <div class="how-stage">
+          <div class="how-readout">
+            <div class="how-num"><strong class="tnum" id="how-num">3529</strong><span>/ 3529 章</span></div>
+            <div class="how-bar"><i id="how-bar"></i></div>
+            <div class="how-phases">
+              <span data-phase="0">粘贴目录页地址</span>
+              <span data-phase="1">一章一章读完</span>
+              <span data-phase="2">装订成 EPUB</span>
+            </div>
+          </div>
+          <div class="how-scene" aria-hidden="true">
+            <div class="stack">
+              <div class="stack-inner" id="stack">
+                <div class="strip" style="--i:0"><b>第 2013 章 登临</b><i>620 毫秒</i></div>
+                <div class="strip" style="--i:1"><b>第 2012 章 旧门</b><i>410 毫秒</i></div>
+                <div class="strip" style="--i:2"><b>第 2011 章 名单</b><i>780 毫秒</i></div>
+                <div class="strip" style="--i:3"><b>第 2010 章 空城</b><i>505 毫秒</i></div>
+                <div class="strip" style="--i:4"><b>第 2009 章 断脉</b><i>1.4 秒</i></div>
+                <div class="strip" style="--i:5"><b>第 2008 章 火种</b><i>388 毫秒</i></div>
+                <div class="strip" style="--i:6"><b>第 2007 章 长夜</b><i>402 毫秒</i></div>
+                <div class="strip" style="--i:7"><b>第 2006 章 铁幕</b><i>415 毫秒</i></div>
+                <div class="strip" style="--i:8"><b>第 2005 章 旧约</b><i>390 毫秒</i></div>
+              </div>
+            </div>
+            <div class="book" id="book">
+              <div class="book-title">修真四万年</div>
+              <div>
+                <div class="book-dot"></div>
+                <div class="book-meta">卧牛真人<br>3529 章 · EPUB 3</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="resume">
+    <div class="wrap split">
+      <div>
+        <span class="kicker">断点续传</span>
+        <h2 class="section-title">三千章要跑很久。<br>合上电脑，进度还在。</h2>
+        <p class="section-lead">每读完一章就写进历史，停在哪儿、读完了哪些章、当时选的字体和封面，全都记着。下次点开那条记录，从断掉的那章接着读。</p>
+        <dl class="fact-list">
+          <div><dt>读到</dt><dd class="tnum">第 2013 / 3529 章</dd></div>
+          <div><dt>已占用</dt><dd class="tnum">1.8 MB · 每次 +420 毫秒</dd></div>
+          <div><dt>可以</dt><dd>暂停 · 关闭 · 重新导出</dd></div>
+        </dl>
+      </div>
+      <div class="shelf">
+        <div class="shelf-head"><strong>书库 · 最近下载</strong><span>4 本</span></div>
+        <div class="shelf-row">
+          <span class="shelf-main"><strong>修真四万年</strong><span class="shelf-meta tnum">2013 / 3529 章</span></span>
+          <span class="bar" aria-hidden="true"><i style="width:57%"></i></span>
+          <span class="shelf-state go">继续</span>
+        </div>
+        <div class="shelf-row">
+          <span class="shelf-main"><strong>我的功法无限提升</strong><span class="shelf-meta tnum">320 / 320 章</span></span>
+          <span class="bar" aria-hidden="true"><i style="width:100%"></i></span>
+          <span class="shelf-state">导出</span>
+        </div>
+        <div class="shelf-row">
+          <span class="shelf-main"><strong>神农道君</strong><span class="shelf-meta tnum">611 / 611 章</span></span>
+          <span class="bar" aria-hidden="true"><i style="width:100%"></i></span>
+          <span class="shelf-state">导出</span>
+        </div>
+        <div class="shelf-row">
+          <span class="shelf-main"><strong>仙人消失之后</strong><span class="shelf-meta tnum">188 / 188 章</span></span>
+          <span class="bar" aria-hidden="true"><i style="width:100%"></i></span>
+          <span class="shelf-state">导出</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="blocked">
+    <div class="wrap blocked-wrap">
+      <div class="section-head">
+        <span class="kicker">被拦下的时候</span>
+        <h2>站点限流，它自己等。</h2>
         <p>几千章连着读，站点迟早会拦一次。它不会把整个任务作废，而是退一步、等一会儿再接着来；你也可以当场重试那一章，或者跳过去。</p>
       </div>
-
-      <div class="tone-card tape-card">
-        <div class="tape-head">
-          <span class="tone-label">下载记录</span>
-          <span class="tape-sub">修真四万年 · 69 书吧</span>
-        </div>
-        <ol id="tape-rows" class="log-list tape-list">
-          <li class="log-row bad"><span class="mk">!</span><span class="log-main"><time>16:39:20</time><span class="ch">第 3231 章 大家都是成年人</span></span><span class="du">加载失败</span></li>
-          <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>16:39:29</time><span class="ch">第 3229 章 大宇宙最后的战争！</span></span><span class="du">11 秒</span></li>
-          <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>16:39:38</time><span class="ch">第 3228 章 强行重启</span></span><span class="du">400 ms</span></li>
-          <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>16:39:47</time><span class="ch">第 3227 章 1999，秃鹫之战</span></span><span class="du">426 ms</span></li>
-          <li class="log-row"><span class="mk">✓</span><span class="log-main"><time>16:39:56</time><span class="ch">第 3226 章 回廊尽头</span></span><span class="du">980 ms</span></li>
+      <div class="tape-box">
+        <div class="tape-box-head"><strong>下载记录</strong><span>修真四万年 · 69 书吧</span></div>
+        <ol class="tape" id="tape-rows">
+          <li class="bad"><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.8v6.4"/><circle cx="8" cy="12.4" r=".8" fill="currentColor" stroke="none"/></svg></span><time>16:39:20</time><span class="ch">第 3231 章 大家都是成年人</span><span class="du">加载失败</span></li>
+          <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><time>16:39:29</time><span class="ch">第 3229 章 大宇宙最后的战争！</span><span class="du">11 秒</span></li>
+          <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><time>16:39:38</time><span class="ch">第 3228 章 强行重启</span><span class="du">400 毫秒</span></li>
+          <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><time>16:39:47</time><span class="ch">第 3227 章 1999，秃鹫之战</span><span class="du">426 毫秒</span></li>
+          <li><span class="mk"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg></span><time>16:39:56</time><span class="ch">第 3226 章 回廊尽头</span><span class="du">980 毫秒</span></li>
         </ol>
         <div class="tape-foot">
           <span class="tape-status" id="tape-status">站点限流，12 秒后自动重试。</span>
-          <button class="tone-btn" data-variant="secondary" data-size="sm" id="retry" type="button">重试当前章</button>
+          <button class="tape-btn" id="retry" type="button">重试当前章</button>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="site-section" id="formats" aria-labelledby="formats-title">
-      <div class="section-intro">
-        <span class="tone-eyebrow">成品</span>
-        <h2 id="formats-title" class="tone-display-heading">一本书，三种文件。</h2>
+  <section class="section" id="formats">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">成品</span>
+        <h2>一本书，三种文件。</h2>
         <p>EPUB 给大多数阅读器，TXT 给只认纯文本的地方，AZW3 给 Kindle。导出前挑字体、封面和要留下的章节。</p>
       </div>
-
-      <div class="formats-grid">
-        <article class="tone-card format-card">
-          <div class="format-cover" data-format="epub">
-            <span class="tone-badge">EPUB 3</span>
+      <div class="formats">
+        <article class="format">
+          <div class="format-slab" data-format="epub">
+            <span class="tag">EPUB 3</span>
+            <span class="slab-deco" aria-hidden="true"><i></i><i></i><i></i></span>
             <h3>修真四万年</h3>
-            <div class="format-meta"><span>卧牛真人 · 3529 章</span><span>1.9 MB</span></div>
+            <span class="meta">卧牛真人 · 3529 章 · 1.9 MB</span>
           </div>
-          <div class="tone-card-body">
-            <p>书封、目录、分段、来源页</p>
-            <p class="format-use">多数阅读器：Apple Books、Calibre、微信读书</p>
-          </div>
+          <p>书封、目录、分段、来源页</p>
+          <p class="use">多数阅读器：Apple Books、Calibre、微信读书</p>
         </article>
-
-        <article class="tone-card format-card">
-          <div class="format-cover" data-format="txt">
-            <span class="tone-badge">TXT</span>
+        <article class="format">
+          <div class="format-slab" data-format="txt">
+            <span class="tag">TXT</span>
+            <span class="slab-text" aria-hidden="true">第 1 章 …<br>第 2 章 …<br>第 3 章 …</span>
             <h3>修真四万年</h3>
-            <div class="format-meta"><span>卧牛真人 · 3529 章</span><span>1.6 MB</span></div>
+            <span class="meta">卧牛真人 · 3529 章 · 1.6 MB</span>
           </div>
-          <div class="tone-card-body">
-            <p>书名、作者在前，一章一章排下去</p>
-            <p class="format-use">任何文本编辑器、老阅读器、Kindle 邮箱推送</p>
-          </div>
+          <p>书名、作者在前，一章一章排下去</p>
+          <p class="use">任何文本编辑器、老阅读器、Kindle 邮箱推送</p>
         </article>
-
-        <article class="tone-card format-card">
-          <div class="format-cover" data-format="azw3">
-            <span class="tone-badge">AZW3</span>
+        <article class="format">
+          <div class="format-slab" data-format="azw3">
+            <span class="tag">AZW3</span>
+            <span class="slab-badge" aria-hidden="true">Kindle</span>
             <h3>修真四万年</h3>
-            <div class="format-meta"><span>卧牛真人 · 3529 章</span><span>2.3 MB</span></div>
+            <span class="meta">卧牛真人 · 3529 章 · 2.3 MB</span>
           </div>
-          <div class="tone-card-body">
-            <p>由本机 Calibre 从 EPUB 转换</p>
-            <p class="format-use">Kindle 原生阅读，带目录</p>
-          </div>
+          <p>由本机 Calibre 从 EPUB 转换</p>
+          <p class="use">Kindle 原生阅读，带目录</p>
         </article>
-
-        <aside class="tone-card format-tree-card" aria-label="EPUB 文件结构">
-          <div class="tone-card-header">
-            <h3 class="tone-card-title">EPUB 里有什么</h3>
-          </div>
-          <div class="tone-card-body">
-            <pre class="tone-code-block">修真四万年.epub
+      </div>
+      <div class="tree">
+        <div>
+          <h3>EPUB 里有什么</h3>
+          <p>章按目录顺序排，跳过的章会说明，不会悄悄少一章；来源页记着书名、作者和目录地址。</p>
+        </div>
+        <pre><b>修真四万年.epub</b>
 ├── mimetype
 ├── META-INF/
 │   └── container.xml
@@ -1142,239 +971,270 @@
 │   ├── cover.png        封面
 │   ├── frontpage.xhtml  来源页
 │   └── chapter-001 … 3529.xhtml</pre>
-            <p class="format-note">章按目录顺序排，跳过的章会说明，不会悄悄少一章；来源页记着书名、作者和目录地址。</p>
-          </div>
-        </aside>
       </div>
-    </section>
-
-    <section class="site-section" id="sites" aria-labelledby="sites-title">
-      <div class="sites-layout">
-        <div class="section-intro">
-          <span class="tone-eyebrow">现在能读的站</span>
-          <h2 id="sites-title" class="tone-display-heading">目前能读这四个站。</h2>
-          <p>每个站的目录结构不一样，解析规则各写了一份。站点改版会让规则失效，遇到读不出来的页面把地址留个 issue 就行。</p>
-          <p class="fine">不内置账号、不绕过付费；只读你有权访问的公开页面。</p>
-        </div>
-
-        <div class="sites-grid">
-          <article class="tone-card site-card">
-            <div class="tone-card-header">
-              <div class="site-title-row">
-                <h3 class="tone-card-title">69 书吧</h3>
-                <span class="tone-badge">最常用</span>
-              </div>
-              <span class="tone-eyebrow site-domain">69shuba.com</span>
-            </div>
-            <div class="tone-card-body">
-              <p>章节最全，量最大。遇到人机验证时，会在浏览器窗口里等你验证完再接着读。</p>
-            </div>
-          </article>
-
-          <article class="tone-card site-card">
-            <div class="tone-card-header">
-              <div class="site-title-row">
-                <h3 class="tone-card-title">飘天文学</h3>
-                <span class="tone-badge">长篇</span>
-              </div>
-              <span class="tone-eyebrow site-domain">piaotia.com</span>
-            </div>
-            <div class="tone-card-body">
-              <p>版面干净，目录一页读完，适合长篇。</p>
-            </div>
-          </article>
-
-          <article class="tone-card site-card">
-            <div class="tone-card-header">
-              <div class="site-title-row">
-                <h3 class="tone-card-title">思兔 sto9</h3>
-                <span class="tone-badge">备选</span>
-              </div>
-              <span class="tone-eyebrow site-domain">sto9.com</span>
-            </div>
-            <div class="tone-card-body">
-              <p>备选站，正文分页，读得慢一些。</p>
-            </div>
-          </article>
-
-          <article class="tone-card site-card">
-            <div class="tone-card-header">
-              <div class="site-title-row">
-                <h3 class="tone-card-title">笔趣阁</h3>
-                <span class="tone-badge">新增</span>
-              </div>
-              <span class="tone-eyebrow site-domain">biquge.wiki</span>
-            </div>
-            <div class="tone-card-body">
-              <p>目录、正文和封面都从站点自己的接口读，也可以直接按书名搜索。</p>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="site-section" aria-labelledby="end-title">
-      <div class="tone-card end-card">
-        <div class="tone-stack end-stack">
-          <img class="brand-mark" src="assets/icon.png" alt="" width="32" height="32" aria-hidden="true">
-          <h2 id="end-title" class="tone-display-heading">下一本书，交给它读。</h2>
-          <p>免费、开源，没有账号，没有内购。只抓你有权访问的公开页面。</p>
-          <div class="hero-actions">
-            <a class="tone-btn" data-variant="primary" data-size="lg" href="https://github.com/justdoswift/justnovel/releases/latest">
-              下载 macOS 版
-              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.4v9.2"/><path d="m5.4 7.8 3.6 3.6 3.6-3.6"/><path d="M3.3 14.8h11.4"/></svg>
-            </a>
-            <a class="tone-btn" data-variant="ghost" data-size="lg" href="https://github.com/justdoswift/justnovel/releases">GitHub · 全部版本 ↗</a>
-          </div>
-          <p class="tone-eyebrow tone-tabular">0.5.17 · macOS 13 或更新 · Apple 芯片 · MIT 许可</p>
-        </div>
-      </div>
-    </section>
-
-  </main>
-
-  <footer class="site-footer">
-    <div class="footer-main">
-      <strong>Just Novel · 把连载装订成一本</strong>
-      <span>抓取的文字版权归原作者与发布站点所有，请勿分发给别人。</span>
     </div>
-    <nav class="footer-nav" aria-label="页脚">
-      <a href="https://github.com/justdoswift/justnovel/blob/main/CHANGELOG.md">更新日志</a>
-      <a href="https://github.com/justdoswift/justnovel">GitHub</a>
-      <a href="https://github.com/justdoswift/justnovel/issues">反馈问题</a>
-      <a href="https://github.com/justdoswift/justnovel/blob/main/LICENSE">MIT 许可</a>
-    </nav>
-  </footer>
+  </section>
 
-</div>
+  <section class="section" id="sites">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">现在能读的站</span>
+        <h2>目前能读这四个站。</h2>
+        <p>每个站的目录结构不一样，解析规则各写了一份。站点改版会让规则失效，遇到读不出来的页面把地址留个 issue 就行。</p>
+        <p class="fine">不内置账号、不绕过付费；只读你有权访问的公开页面。</p>
+      </div>
+      <div class="sites">
+        <div class="site-row">
+          <div class="site-name"><strong>69 书吧</strong><span class="domain">69shuba.com</span></div>
+          <span class="site-tag">最常用</span>
+          <p class="site-note">章节最全，量最大。遇到人机验证时，会在浏览器窗口里等你验证完再接着读。</p>
+        </div>
+        <div class="site-row">
+          <div class="site-name"><strong>飘天文学</strong><span class="domain">piaotia.com</span></div>
+          <span class="site-tag">长篇</span>
+          <p class="site-note">版面干净，目录一页读完，适合长篇。</p>
+        </div>
+        <div class="site-row">
+          <div class="site-name"><strong>思兔 sto9</strong><span class="domain">sto9.com</span></div>
+          <span class="site-tag">备选</span>
+          <p class="site-note">备选站，正文分页，读得慢一些。</p>
+        </div>
+        <div class="site-row">
+          <div class="site-name"><strong>笔趣阁</strong><span class="domain">biquge.wiki</span></div>
+          <span class="site-tag">新增</span>
+          <p class="site-note">目录、正文和封面都从站点自己的接口读，也可以直接按书名搜索。</p>
+        </div>
+      </div>
+    </div>
+  </section>
 
+  <section class="end">
+    <div class="wrap">
+      <img src="assets/icon.png" alt="" width="40" height="40">
+      <h2>下一本书，交给它读。</h2>
+      <p>免费、开源，没有账号，没有内购。只抓你有权访问的公开页面。</p>
+      <div class="end-actions">
+        <a class="btn" href="https://github.com/justdoswift/justnovel/releases/latest">
+          下载 macOS 版
+          <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.4v9.2"/><path d="m5.4 7.8 3.6 3.6 3.6-3.6"/><path d="M3.3 14.8h11.4"/></svg>
+        </a>
+        <a class="text-link" href="https://github.com/justdoswift/justnovel/releases">GitHub · 全部版本 ↗</a>
+      </div>
+      <p class="ver tnum">0.5.17 · macOS 13 或更新 · Apple 芯片 · MIT 许可</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-foot wrap">
+  <div class="foot-main">
+    <strong>Just Novel · 把连载装订成一本</strong>
+    <span>抓取的文字版权归原作者与发布站点所有，请勿分发给别人。</span>
+  </div>
+  <nav class="foot-nav" aria-label="页脚">
+    <a href="https://github.com/justdoswift/justnovel/blob/main/CHANGELOG.md">更新日志</a>
+    <a href="https://github.com/justdoswift/justnovel">GitHub</a>
+    <a href="https://github.com/justdoswift/justnovel/issues">反馈问题</a>
+    <a href="https://github.com/justdoswift/justnovel/blob/main/LICENSE">MIT 许可</a>
+  </nav>
+</footer>
+
+<script src="assets/vendor/gsap.min.js"></script>
+<script src="assets/vendor/ScrollTrigger.min.js"></script>
 <script>
   (function () {
-    var key = 'justnovel-tone-mode';
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var root = document.documentElement;
-    var button = document.getElementById('theme-toggle');
 
-    function applyTheme(mode) {
-      root.setAttribute('data-tone-mode', mode);
-      root.classList.toggle('dark', mode === 'dark');
-      if (!button) return;
+    /* ---------- 深色模式 ---------- */
+    var modeKey = 'justnovel-site-mode';
+    var topToggle = document.getElementById('mode-toggle');
+    var mobileToggle = document.getElementById('mode-toggle-mobile');
+    function applyMode(mode) {
+      root.setAttribute('data-mode', mode);
       var dark = mode === 'dark';
-      button.textContent = dark ? '浅色模式' : '深色模式';
-      button.setAttribute('aria-pressed', String(dark));
-      button.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式');
+      if (topToggle) {
+        topToggle.textContent = dark ? '浅色模式' : '深色模式';
+        topToggle.setAttribute('aria-pressed', String(dark));
+        topToggle.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式');
+      }
+      if (mobileToggle) mobileToggle.textContent = dark ? '浅色模式' : '深色模式';
     }
-
-    applyTheme(root.getAttribute('data-tone-mode') === 'dark' ? 'dark' : 'light');
-
-    if (button) {
-      button.addEventListener('click', function () {
-        var next = root.getAttribute('data-tone-mode') === 'dark' ? 'light' : 'dark';
-        applyTheme(next);
-        try { localStorage.setItem(key, next); } catch (e) {}
+    applyMode(root.getAttribute('data-mode') === 'dark' ? 'dark' : 'light');
+    [topToggle, mobileToggle].forEach(function (btn) {
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-mode') === 'dark' ? 'light' : 'dark';
+        applyMode(next);
+        try { localStorage.setItem(modeKey, next); } catch (e) {}
       });
-    }
-
-    var menu = document.querySelector('.mobile-menu');
-    if (menu) {
-      menu.addEventListener('click', function (e) {
-        if (e.target.closest('a')) menu.open = false;
-      });
-      document.addEventListener('click', function (e) {
-        if (menu.open && !menu.contains(e.target)) menu.open = false;
-      });
-      document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') menu.open = false;
-      });
-    }
-
-    var smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (var link of document.querySelectorAll('a[href^="#"]')) {
-      link.addEventListener('click', function (e) {
-        var target = document.querySelector(link.getAttribute('href'));
-        if (!target) return;
-        e.preventDefault();
-        target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
-        history.replaceState(null, '', link.getAttribute('href'));
-      });
-    }
-
-    var rows = document.getElementById('tape-rows');
-    var status = document.getElementById('tape-status');
-    var retry = document.getElementById('retry');
-    var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var pad = function (n) { return String(n).padStart(2, '0'); };
-    var clock = function () {
-      var d = new Date();
-      return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-    };
-
-    var seeded = Array.from(rows.querySelectorAll('time'));
-    seeded.forEach(function (el, i) {
-      var d = new Date(Date.now() - (seeded.length - i) * 9000);
-      el.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
     });
 
-    var left = 12;
-    var timer = null;
-    var done = false;
-
-    function addRow(text, took) {
-      var li = document.createElement('li');
-      li.className = 'log-row';
-      li.innerHTML = '<span class="mk">✓</span><span class="log-main"><time></time><span class="ch"></span></span><span class="du"></span>';
-      li.querySelector('time').textContent = clock();
-      li.querySelector('.ch').textContent = text;
-      li.querySelector('.du').textContent = took;
-      rows.prepend(li);
-      while (rows.children.length > 6) rows.lastElementChild.remove();
+    /* ---------- 移动菜单 ---------- */
+    var menu = document.querySelector('.mobile-menu');
+    if (menu) {
+      menu.addEventListener('click', function (e) { if (e.target.closest('a, button')) menu.open = false; });
+      document.addEventListener('click', function (e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menu.open = false; });
     }
 
-    function tick() {
-      left -= 1;
-      if (left > 0) {
-        status.textContent = '站点限流，' + left + ' 秒后自动重试。';
-        return;
-      }
-      resume();
-    }
+    /* ---------- 限流交互 ---------- */
+    var rows = document.getElementById('tape-rows');
+    var statusEl = document.getElementById('tape-status');
+    var retryBtn = document.getElementById('retry');
+    if (rows && statusEl && retryBtn) {
+      var pad = function (n) { return String(n).padStart(2, '0'); };
+      var clock = function () {
+        var d = new Date();
+        return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      };
+      var times = rows.querySelectorAll('time');
+      Array.prototype.forEach.call(times, function (el, i) {
+        var d = new Date(Date.now() - (times.length - i) * 9000);
+        el.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      });
 
-    function resume() {
-      if (done) return;
-      done = true;
-      clearInterval(timer);
-      retry.disabled = true;
-      status.textContent = '已继续，从第 3231 章接着读。';
-      var bad = rows.querySelector('li.bad');
-      if (bad) {
-        bad.classList.remove('bad');
-        bad.querySelector('.mk').textContent = '✓';
-        bad.querySelector('time').textContent = clock();
-        bad.querySelector('.du').textContent = '642 ms';
+      var left = 12, timer = null, done = false;
+      var CHECK_ICO = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg>';
+      function addRow(text, took) {
+        var li = document.createElement('li');
+        li.innerHTML = '<span class="mk">' + CHECK_ICO + '</span><time></time><span class="ch"></span><span class="du"></span>';
+        li.querySelector('time').textContent = clock();
+        li.querySelector('.ch').textContent = text;
+        li.querySelector('.du').textContent = took;
+        rows.prepend(li);
+        while (rows.children.length > 6) rows.lastElementChild.remove();
       }
+      function resume() {
+        if (done) return;
+        done = true;
+        clearInterval(timer);
+        retryBtn.disabled = true;
+        statusEl.textContent = '已继续，从第 3231 章接着读。';
+        var bad = rows.querySelector('li.bad');
+        if (bad) {
+          bad.classList.remove('bad');
+          bad.querySelector('.mk').innerHTML = CHECK_ICO;
+          bad.querySelector('time').textContent = clock();
+          bad.querySelector('.du').textContent = '642 毫秒';
+        }
+        if (reduce) {
+          addRow('第 3232 章 铁拳之敌（一）', '388 毫秒');
+          return;
+        }
+        setTimeout(function () { addRow('第 3232 章 铁拳之敌（一）', '388 毫秒'); }, 700);
+        setTimeout(function () { addRow('第 3233 章 铁拳之敌（二）', '404 毫秒'); }, 1500);
+      }
+      function tick() {
+        left -= 1;
+        if (left > 0) {
+          statusEl.textContent = '站点限流，' + left + ' 秒后自动重试。';
+          return;
+        }
+        resume();
+      }
+      retryBtn.addEventListener('click', resume);
       if (reduce) {
-        addRow('第 3232 章 铁拳之敌（一）', '388 ms');
-        return;
+        statusEl.textContent = '站点限流，稍后自动重试。';
+      } else {
+        var started = false;
+        var io = new IntersectionObserver(function (entries) {
+          if (started || done || !entries.some(function (e) { return e.isIntersecting; })) return;
+          started = true;
+          io.disconnect();
+          timer = setInterval(tick, 1000);
+        }, { threshold: 0.4 });
+        io.observe(document.querySelector('.tape-box'));
       }
-      setTimeout(function () { addRow('第 3232 章 铁拳之敌（一）', '388 ms'); }, 700);
-      setTimeout(function () { addRow('第 3233 章 铁拳之敌（二）', '404 ms'); }, 1500);
     }
 
-    retry.addEventListener('click', resume);
+    /* ---------- 滚动动效 ---------- */
+    var strips = Array.prototype.slice.call(document.querySelectorAll('#stack .strip'));
+    var book = document.getElementById('book');
+    var numEl = document.getElementById('how-num');
+    var barEl = document.getElementById('how-bar');
+    var phases = Array.prototype.slice.call(document.querySelectorAll('.how-phases span'));
+    var howSection = document.querySelector('.how');
+    var stackWrap = document.querySelector('.stack');
 
-    if (reduce) {
-      status.textContent = '站点限流，稍后自动重试。';
-    } else {
-      var started = false;
-      var io = new IntersectionObserver(function (entries) {
-        if (started || done || !entries.some(function (e) { return e.isIntersecting; })) return;
-        started = true;
-        io.disconnect();
-        timer = setInterval(tick, 1000);
-      }, { threshold: 0.4 });
-      io.observe(document.querySelector('.tape-card'));
+    if (reduce || !window.gsap || !window.ScrollTrigger) {
+      if (stackWrap) stackWrap.style.display = 'none';
+      if (barEl) barEl.style.transform = 'scaleX(1)';
+      if (numEl) numEl.textContent = '3529';
+      phases.forEach(function (p, i) { p.style.opacity = i === 2 ? '1' : '0'; });
+      return;
+    }
+    gsap.registerPlugin(ScrollTrigger);
+
+    // 首屏入场
+    gsap.from('.hero .kicker', { y: 14, opacity: 0, duration: 0.5, ease: 'power2.out' });
+    gsap.from('.hero h1', { y: 26, opacity: 0, duration: 0.8, delay: 0.06, ease: 'power3.out' });
+    gsap.from('.hero-row', { y: 18, opacity: 0, duration: 0.6, delay: 0.2, ease: 'power2.out' });
+    gsap.from('.hero-facts', { y: 14, opacity: 0, duration: 0.5, delay: 0.3, ease: 'power2.out' });
+    gsap.from('.bench', { y: 22, opacity: 0, duration: 0.7, delay: 0.36, ease: 'power2.out' });
+
+    // 首屏以下：滚到才出场
+    gsap.utils.toArray('.how-head, .section-head, .format, .site-row, .shelf-row, .tape-box, .tree, .fact-list').forEach(function (el) {
+      gsap.from(el, {
+        y: 22,
+        opacity: 0,
+        duration: 0.6,
+        ease: 'power2.out',
+        immediateRender: false,
+        scrollTrigger: { trigger: el, start: 'top 88%', once: true }
+      });
+    });
+
+    // 滑动驱动：章节堆叠成书
+    if (strips.length && howSection) {
+      var mm = gsap.matchMedia();
+      mm.add('(min-width: 961px)', function () { setupHow(130, 14, 25, '+=180%'); });
+      mm.add('(max-width: 960px)', function () { setupHow(60, 6, 20, '+=140%'); });
+    }
+
+    function setupHow(baseY, stepY, finalStep, pinEnd) {
+      gsap.set(book, { autoAlpha: 0, scale: 0.9, y: 48 });
+      gsap.set(strips, {
+        y: function (i) { return baseY + i * stepY; },
+        rotation: function (i) { return (i % 2 ? 1 : -1) * (2 + (i % 4)); },
+        x: function (i) { return (i % 2 ? 1 : -1) * (12 + (i % 3) * 12); },
+        opacity: function (i) { return i < 6 ? 1 : 0; }
+      });
+
+      var counter = { v: 0 };
+      var tl = gsap.timeline({
+        scrollTrigger: {
+          trigger: howSection,
+          start: 'top top',
+          end: pinEnd,
+          pin: true,
+          scrub: 1,
+          anticipatePin: 1,
+          invalidateOnRefresh: true
+        }
+      });
+      tl.to(strips, {
+        y: function (i) { return i * finalStep; }, rotation: 0, x: function (i) { return (i % 2 ? 1 : -1) * (2 + (i % 3)); }, opacity: 1,
+        duration: 0.35, ease: 'power2.out',
+        stagger: { amount: 0.5 }
+      }, 0);
+      tl.to(barEl, { scaleX: 1, duration: 1.05, ease: 'none' }, 0);
+      tl.to(counter, {
+        v: 3529, duration: 1.05, ease: 'none', snap: { v: 1 },
+        onUpdate: function () { if (numEl) numEl.textContent = String(Math.round(counter.v)); }
+      }, 0);
+      tl.to(phases[0], { opacity: 0, y: -8, duration: 0.06 }, 0.24);
+      tl.to(phases[1], { opacity: 1, y: 0, duration: 0.06 }, 0.3);
+      tl.to(phases[1], { opacity: 0, y: -8, duration: 0.06 }, 0.60);
+      tl.to(phases[2], { opacity: 1, y: 0, duration: 0.06 }, 0.63);
+      tl.to(book, { autoAlpha: 1, scale: 1, y: 0, duration: 0.1, ease: 'power2.out' }, 0.9);
+      tl.to(strips, { scale: 0.8, duration: 0.16, ease: 'power2.in' }, 0.92);
+      tl.to(strips, { opacity: 0, duration: 0.12 }, 0.98);
+      tl.to({}, { duration: 1.2 }, 0);
     }
   })();
 </script>
+
 
 </body>
 </html>
