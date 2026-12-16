@@ -130,6 +130,9 @@ func (p *browserPanel) finishedLoading() {
 	defer p.finishMu.Unlock()
 
 	start := time.Now()
+	// Record the page even when no operation is waiting for it: a person who
+	// navigated by hand still needs the window to offer its read button.
+	p.notePage(p.URL())
 	p.mu.Lock()
 	loading, manual := p.loading, p.manual
 	onLoaded := p.onLoaded
@@ -138,11 +141,6 @@ func (p *browserPanel) finishedLoading() {
 	p.mu.Unlock()
 	if !loading {
 		return
-	}
-	if address := p.URL(); address != "" {
-		p.mu.Lock()
-		p.address = address
-		p.mu.Unlock()
 	}
 	log.Printf("[browser] page finished loading, checking content: %s", p.Address())
 
@@ -436,6 +434,24 @@ func (p *browserPanel) Address() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.address
+}
+
+// notePage records the address a finished load landed on. It runs on the load
+// goroutine and redraws the browser window, so a page opened by hand gets the
+// same read button as one an operation opened.
+func (p *browserPanel) notePage(address string) {
+	if address == "" {
+		return
+	}
+	p.mu.Lock()
+	changed := p.address != address
+	p.address = address
+	p.loaded = true
+	loading := p.loading
+	p.mu.Unlock()
+	if changed && !loading {
+		p.invalidate()
+	}
 }
 
 // SubmitSearchAfterLoad fills the site's own search form and submits it, for a

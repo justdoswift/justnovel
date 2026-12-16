@@ -78,6 +78,21 @@ func TestOnlyOnePageIsMadeAtATime(t *testing.T) {
 	}
 }
 
+// A catalog the person opened by hand in the browser window can be read even
+// when no operation is waiting for its load event.
+func TestAManuallyOpenedCatalogCanBeRead(t *testing.T) {
+	source := SourceFor(SourceShuba69)
+	panel := newBrowserPanel(source)
+	panel.notePage("https://www.69shuba.com/book/90028/")
+	if got := panel.Address(); got != "https://www.69shuba.com/book/90028/" {
+		t.Fatalf("Address() = %q, want the page the person opened", got)
+	}
+	session := NewSession(nil, panel, nil, source)
+	if !session.CanReadPanelPage() {
+		t.Error("a catalog opened by hand offers no read action")
+	}
+}
+
 // A page that failed to be made leaves nothing claimed: a retry starts a new
 // attempt instead of waiting forever on the one that failed.
 func TestAFailedPageCanBeTriedAgain(t *testing.T) {
