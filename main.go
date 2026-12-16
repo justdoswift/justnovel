@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
@@ -18,6 +19,9 @@ import (
 
 func main() {
 	defer closeAppLog()
+	// The app's own UI is written in Chinese; tell MyGo so its menus, about
+	// panel, dialogs and updater speak the same language on any system.
+	mygo.App.SetLanguages("zh-Hans")
 	// The window is drawn in a light native appearance, so the sidebar's
 	// material, the traffic lights and the white content agree even when the
 	// desktop itself is in dark mode.
@@ -25,7 +29,7 @@ func main() {
 
 	// Checks for a newer release in the background and, from the app menu, on
 	// demand. The window is native UI, so the native updater draws it too.
-	mygo.Use(native.Plugin)
+	mygo.Use(native.New(updater.Options{Language: "zh-Hans"}))
 
 	mygo.App.WhenReady(func() {
 		var history *History

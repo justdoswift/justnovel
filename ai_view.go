@@ -129,9 +129,9 @@ func aiKindLabel(kind string) string {
 func (a *app) settingsDialog(c *ui.Context) {
 	a.card(c, &a.showSettings, 440, func() {
 		ui.Column(c).Gap(12).Children(func() {
-			sheetTitle(c, "设置", "章节整理用 DeepSeek：只发章节标题，不发正文；Key 只保存在这台电脑上。")
+			sheetTitle(c, "设置", "章节整理用 DeepSeek：只发章节标题，不发正文；密钥只保存在这台电脑上。")
 			ui.Column(c).Gap(5).Children(func() {
-				fieldLabel(c, "DeepSeek API Key")
+				fieldLabel(c, "DeepSeek API 密钥")
 				ui.TextInput(c, &a.aiKeyInput).Password().Placeholder("sk-…").PlaceholderColor(textSoft).
 					FontSize(13).Height(32).Padding(0, 9).Radius(6).
 					Background(contentBg).Border(1, separatorStrong)
