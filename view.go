@@ -395,6 +395,15 @@ var screenTransition = ui.ElementTransition{
 // and the pointer crossing a table of rows flashed as a strobe.
 var hoverTransition = ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond}
 
+// sourceMenuTransition lets the source picker settle down from its trigger
+// instead of snapping into place, and fades away a touch faster on close.
+var sourceMenuTransition = ui.ElementTransition{
+	Animation:    &ui.Snappy,
+	Enter:        &ui.Motion{Opacity: 0, Y: -6, Scale: 0.96, Flip: true},
+	Exit:         &ui.Motion{Opacity: 0, Scale: 0.98},
+	ExitDuration: 110 * time.Millisecond,
+}
+
 // editControlTransition shows and hides the controls edit mode adds without
 // moving the row: the slots they sit in stay in place, so the title and the
 // time never jump when the pencil is pressed.
@@ -587,9 +596,9 @@ func (a *app) startPlaceholder() string {
 // that typing a title does nothing is not a surprise.
 func (a *app) sourcePicker(c *ui.Context) {
 	current := a.session.Source()
-	ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 		ui.Text(c, "搜索源").FontSize(12).TextColor(textFaint)
-		b := ui.Button(c, current.MenuName()).FontSize(12).Height(22).Padding(0, 6).Radius(11).
+		b := ui.Button(c, current.MenuName()).FontSize(12).Height(24).Padding(0, 8).Radius(12).
 			Background(ui.Transparent).Border(0, ui.Transparent).TextColor(textSoft).
 			Tooltip("换一个站点搜索")
 		if b.Hovered() {
@@ -604,15 +613,35 @@ func (a *app) sourcePicker(c *ui.Context) {
 		b.PopoverMenuButton(func(m *ui.Menu) {
 			for _, source := range Sources {
 				source := source
-				item := m.Item(source.MenuName()).Radio(source.Kind == current.Kind)
-				if source.SearchURL == nil {
-					item.Trailing("粘贴地址")
-				}
+				item := m.Item(source.MenuName())
+				item.Content(func(x ui.MenuItemContent) {
+					ui.Row(x.Context).AlignItems(ui.Center).Gap(10).Grow(1).Children(func() {
+						ui.Text(x.Context, source.MenuName()).FontSize(13).TextColor(x.Text).Grow(1)
+						if source.SearchURL == nil {
+							ui.Text(x.Context, "粘贴地址").FontSize(12).TextColor(x.Muted)
+						}
+						if source.Kind == current.Kind {
+							ui.Icon(x.Context, iconCheck).Size(13, 13).TextColor(x.Text)
+						}
+					})
+				})
 				if item.Chosen() {
 					a.session.ChooseSource(source.Kind)
 				}
 			}
-		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+		}, ui.PopoverMenuButtonOptions{
+			At:   ui.AnchorBottomEnd,
+			Self: ui.AnchorTopEnd,
+			Panel: func(panel ui.Element) {
+				panel.Background(contentBg).Border(1, separatorStrong).
+					Radius(14).Padding(6).MinWidth(176).
+					Shadow(0, 12, 32, -10, ui.RGBA(0, 0, 0, 0.20)).
+					Transition(sourceMenuTransition)
+			},
+			Item: func(item ui.Element) {
+				item.Padding(6, 10).Radius(8).Transition(hoverTransition)
+			},
+		})
 	})
 }
 
