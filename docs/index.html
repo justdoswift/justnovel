@@ -72,17 +72,12 @@
   }
 
   .brand-mark {
-    display: grid;
-    place-items: center;
+    display: block;
+    flex: none;
     width: var(--tone-control-h);
     height: var(--tone-control-h);
     border-radius: var(--tone-radius-md);
-    background: var(--tone-primary);
-    color: var(--tone-ink-on-primary);
-    font-family: var(--tone-font-display);
-    font-size: var(--tone-text-base);
-    font-weight: var(--tone-weight-semibold);
-    line-height: 1;
+    object-fit: contain;
   }
 
   .site-nav {
@@ -841,7 +836,7 @@
   <header class="site-header tone-glass-bar" id="top">
     <div class="site-header-inner">
       <a class="brand tone-focus" href="#top" aria-label="Just Novel 首页">
-        <span class="brand-mark" aria-hidden="true">J</span>
+        <img class="brand-mark" src="assets/icon.png" alt="" width="32" height="32" aria-hidden="true">
         <span>Just Novel</span>
       </a>
 
@@ -849,7 +844,6 @@
         <a class="tone-focus" href="#how">怎么用</a>
         <a class="tone-focus" href="#resume">断点续传</a>
         <a class="tone-focus" href="#formats">导出格式</a>
-        <a class="tone-focus" href="#sites">站点</a>
       </nav>
 
       <div class="header-actions">
@@ -868,7 +862,6 @@
           <a href="#how">怎么用</a>
           <a href="#resume">断点续传</a>
           <a href="#formats">导出格式</a>
-          <a href="#sites">站点</a>
           <a href="https://github.com/justdoswift/justnovel/releases/latest">下载 macOS 版</a>
         </div>
       </details>
@@ -1224,7 +1217,7 @@
     <section class="site-section" aria-labelledby="end-title">
       <div class="tone-card end-card">
         <div class="tone-stack end-stack">
-          <span class="brand-mark" aria-hidden="true">J</span>
+          <img class="brand-mark" src="assets/icon.png" alt="" width="32" height="32" aria-hidden="true">
           <h2 id="end-title" class="tone-display-heading">下一本书，交给它读。</h2>
           <p>免费、开源，没有账号，没有内购。只抓你有权访问的公开页面。</p>
           <div class="hero-actions">
