@@ -217,6 +217,278 @@ func TestRestoringAISuggestionsPutsTheChaptersBack(t *testing.T) {
 	}
 }
 
+// After the review the excluded chapters can be read together, without
+// scanning past every chapter that stays in the export. Closing the notice
+// leaves both the filter and the book's exclusions alone.
+func TestAISuggestionsCanBeViewedAsTheExcludedList(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: sampleRefs(5)}
+	a.session.chapters = sampleChapters(5)
+	a.aiSuggestions = []aiSuggestion{
+		{Order: 2, Kind: "duplicate", Reason: "与第1章重复"},
+		{Order: 4, Kind: "non-chapter", Reason: "请假条"},
+	}
+	a.aiNoticed = true
+	a.session.ExcludeOrders([]int{2, 4})
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if !tt.HasText("查看 第1章 乱世") || !tt.HasText("查看 第2章 老宅") {
+		t.Fatalf("the full list is not the default; texts: %q", tt.Texts())
+	}
+	if err := tt.Click("查看已排除"); err != nil {
+		t.Fatalf("no view action on the review bar: %v; texts: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if a.chapterScope != chapterListExcluded {
+		t.Errorf("scope = %v, want the excluded chapters only", a.chapterScope)
+	}
+	if !tt.HasText("查看 第2章 老宅") || !tt.HasText("查看 第4章 相聚") {
+		t.Errorf("excluded chapters are missing from the filtered list; texts: %q", tt.Texts())
+	}
+	if tt.HasText("查看 第1章 乱世") || tt.HasText("查看 第3章 表姐") || tt.HasText("查看 第5章 拜师") {
+		t.Errorf("included chapters stayed in the filtered list; texts: %q", tt.Texts())
+	}
+	for _, want := range []string{"已排除 2", "这些章节不会写进导出文件，点开仍可阅读。", "AI 建议排除 · 重复", "AI 建议排除 · 非正文"} {
+		if !tt.HasText(want) {
+			t.Errorf("the excluded list does not show %q; texts: %q", want, tt.Texts())
+		}
+	}
+
+	// A row in the excluded list still opens the chapter's text.
+	if err := tt.Click("查看 第2章 老宅"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.readerOpen || a.readerOrder != 2 {
+		t.Fatalf("reading an excluded chapter opened reader=%v order=%d", a.readerOpen, a.readerOrder)
+	}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.readerOpen {
+		t.Error("the reader stayed open")
+	}
+
+	// Closing the AI notice dismisses its marks, not the filter or the
+	// exclusions. The filter is still one click from the full list.
+	tt = ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatalf("no close action on the review bar: %v", err)
+	}
+	tt.Frame()
+	if a.chapterScope != chapterListExcluded {
+		t.Errorf("closing the review notice changed the scope to %v", a.chapterScope)
+	}
+	if excluded := a.session.Excluded(); !excluded[2] || !excluded[4] {
+		t.Errorf("closing the review notice changed exclusions: %v", excluded)
+	}
+	if !tt.HasText("查看 第2章 老宅") || tt.HasText("AI 建议排除") {
+		t.Errorf("the list after closing the notice is wrong; texts: %q", tt.Texts())
+	}
+
+	if err := tt.Click("全部"); err != nil {
+		t.Fatalf("no full-list segment: %v", err)
+	}
+	tt.Frame()
+	if a.chapterScope != chapterListAll {
+		t.Errorf("scope after choosing 全部 = %v", a.chapterScope)
+	}
+	if !tt.HasText("查看 第1章 乱世") || !tt.HasText("查看 第5章 拜师") || !tt.HasText("查看 第2章 老宅") {
+		t.Errorf("full chapter list did not return; texts: %q", tt.Texts())
+	}
+}
+
+// Excluded is a fact about the export, not an AI mark: chapters unticked by
+// hand, or saved from an earlier session, are just as visible. The filter
+// also survives edits and resets only with the book's screen.
+func TestTheExcludedListCountsAndRestoresChapters(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: sampleRefs(5)}
+	a.session.chapters = sampleChapters(5)
+	a.aiSuggestions = []aiSuggestion{
+		{Order: 2, Kind: "duplicate", Reason: "与第1章重复"},
+		{Order: 4, Kind: "non-chapter", Reason: "请假条"},
+	}
+	a.aiNoticed = true
+	// Order 5 is excluded by hand: there is no AI suggestion for it.
+	a.session.ExcludeOrders([]int{2, 4, 5})
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if err := tt.Click("已排除 3"); err != nil {
+		t.Fatalf("no excluded segment: %v; texts: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	wantExcluded := map[int]bool{2: true, 4: true, 5: true}
+	for i, chapter := range a.session.Chapters() {
+		want := wantExcluded[i+1]
+		if got := tt.HasText("查看 " + chapter.Title); got != want {
+			t.Errorf("row %d (%s) shown = %v, want %v; texts: %q", i+1, chapter.Title, got, want, tt.Texts())
+		}
+	}
+	if !tt.HasText("查看 第5章 拜师") {
+		t.Errorf("a chapter excluded by hand is missing; texts: %q", tt.Texts())
+	}
+	if !tt.HasText("AI 建议排除 · 重复") || !tt.HasText("AI 建议排除 · 非正文") {
+		t.Errorf("the AI reasons are missing from the excluded list; texts: %q", tt.Texts())
+	}
+
+	// Editing is still the way back into the export. Restoring one chapter
+	// removes its row and moves every count at once.
+	if err := tt.Click("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("导出 第2章 老宅"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("查看 第2章 老宅") {
+		t.Errorf("a restored chapter stayed in the excluded list; texts: %q", tt.Texts())
+	}
+	for _, want := range []string{"已排除 2", "导出 3 / 5 章", "AI 建议排除 1 章"} {
+		if !tt.HasText(want) {
+			t.Errorf("after restoring one chapter the list does not show %q; texts: %q", want, tt.Texts())
+		}
+	}
+
+	// Restoring the last excluded chapter leaves the view on its own empty
+	// state, with a way back to the whole list.
+	if err := tt.Click("导出 第4章 相聚"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("导出 第5章 拜师"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.chapterScope != chapterListExcluded {
+		t.Errorf("restoring every chapter changed the scope to %v", a.chapterScope)
+	}
+	for _, want := range []string{"已排除 0", "导出 5 / 5 章", "没有已排除的章节", "当前所有章节都会导出。", "查看全部", "AI 建议排除的章节已全部恢复。"} {
+		if !tt.HasText(want) {
+			t.Errorf("the empty excluded view does not show %q; texts: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("查看 第1章 乱世") {
+		t.Errorf("the empty excluded view still lists chapters; texts: %q", tt.Texts())
+	}
+	if err := tt.Click("查看全部"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.chapterScope != chapterListAll || !tt.HasText("查看 第1章 乱世") {
+		t.Errorf("查看全部 did not return to the full list; scope=%v texts=%q", a.chapterScope, tt.Texts())
+	}
+
+	// Leaving the book's screen forgets the filter; a new book starts on
+	// all its chapters.
+	a.chapterScope = chapterListExcluded
+	a.resetBookView()
+	if a.chapterScope != chapterListAll {
+		t.Errorf("resetBookView left scope = %v, want all", a.chapterScope)
+	}
+}
+
+// A review finishing while the excluded list is open leaves that filter
+// alone, and brings the first new suggestion into view by its row in the
+// visible list, not its position among all the chapters.
+func TestAIReviewKeepsTheExcludedViewAndRevealsItsFirstSuggestion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		content, _ := json.Marshal(map[string]any{"exclude": []map[string]any{{
+			"o": 5, "kind": "duplicate", "reason": "与第1章重复",
+		}}})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": string(content)}}},
+		})
+	}))
+	defer server.Close()
+	oldEndpoint := deepseekEndpoint
+	deepseekEndpoint = server.URL
+	t.Cleanup(func() { deepseekEndpoint = oldEndpoint })
+
+	a := testApp(t)
+	a.aiSettings.DeepSeekKey = "sk-test"
+	a.session.catalog = &BookCatalog{Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: sampleRefs(40)}
+	a.session.chapters = sampleChapters(40)
+	manual := make([]int, 0, 31)
+	for order := 10; order <= 40; order++ {
+		manual = append(manual, order)
+	}
+	a.session.ExcludeOrders(manual)
+	a.chapterScope = chapterListExcluded
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if tt.HasText("查看 第5章 拜师") || !tt.HasText("查看 第10章 归途") {
+		t.Fatalf("the pre-review excluded view is wrong; texts: %q", tt.Texts())
+	}
+
+	a.startAIScreen()
+	waitFor(t, func() bool { return !a.aiBusy && (a.aiNoticed || a.aiError != "") })
+	if a.aiError != "" {
+		t.Fatalf("review error: %s", a.aiError)
+	}
+	if a.chapterScope != chapterListExcluded {
+		t.Errorf("the finished review switched the view to %v", a.chapterScope)
+	}
+	tt.Frame()
+	for _, want := range []string{"查看 第5章 拜师", "查看 第10章 归途", "已排除 32", "AI 建议排除 1 章"} {
+		if !tt.HasText(want) {
+			t.Errorf("the finished review does not show %q in the excluded list; texts: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("查看 第1章 乱世") || tt.HasText("查看 第6章 麻烦") {
+		t.Errorf("the view left the excluded list; texts: %q", tt.Texts())
+	}
+}
+
+// Deleting a chapter drops its words for good; the excluded count and view
+// follow the chapters that remain rather than the orders the catalog kept.
+func TestDeletingAnExcludedChapterLeavesNoGhostInTheList(t *testing.T) {
+	a := testApp(t)
+	a.session.catalog = &BookCatalog{Title: "一本书", SourceURL: "https://www.69shuba.com/book/1/", Chapters: sampleRefs(4)}
+	a.session.chapters = sampleChapters(4)
+	a.session.ExcludeOrders([]int{2, 4})
+	a.chapterScope = chapterListExcluded
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.Frame()
+	if !tt.HasText("已排除 2") || !tt.HasText("查看 第2章 老宅") || !tt.HasText("查看 第4章 相聚") {
+		t.Fatalf("the excluded view does not start with both chapters; texts: %q", tt.Texts())
+	}
+	if err := tt.Click("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("删掉 第2章 老宅"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if kept := len(a.session.Chapters()); kept != 3 {
+		t.Fatalf("chapters after deleting = %d, want 3", kept)
+	}
+	if tt.HasText("查看 第2章 老宅") {
+		t.Errorf("the deleted chapter stayed in the view; texts: %q", tt.Texts())
+	}
+	if !tt.HasText("已排除 1") || tt.HasText("已排除 2") {
+		t.Errorf("the excluded count still includes the deleted chapter; texts: %q", tt.Texts())
+	}
+
+	if err := tt.Click("删掉 第4章 相聚"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("已排除 0") || !tt.HasText("导出 2 / 2 章") || !tt.HasText("没有已排除的章节") {
+		t.Errorf("deleting every excluded chapter did not empty the view; texts: %q", tt.Texts())
+	}
+}
+
 // AI 整理 is a button of its own in the footer, immediately left of the
 // export button. With no key yet the app's settings card opens for the key;
 // once saved, the same button runs the review and the result lands in the

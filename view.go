@@ -242,6 +242,7 @@ func (a *app) goBack() {
 // its edit mode, its scroll position and any AI review marks.
 func (a *app) resetBookView() {
 	a.chapterEditing = false
+	a.chapterScope = chapterListAll
 	a.readerOpen = false
 	a.readerOrder = 0
 	a.chapterState = ui.ListState{}
@@ -801,20 +802,19 @@ func (a *app) bookScreen(c *ui.Context) {
 // marks are read. It stays the same screen while a run is downloading or
 // continuing, so resuming never swaps the page out from under the person.
 func (a *app) bookBody(c *ui.Context) {
-	chapters := a.session.Chapters()
-	excluded := a.session.Excluded()
+	list := a.chapterListModel()
 	busy := a.session.Busy()
-	included := 0
-	for _, chapter := range chapters {
-		if !excluded[chapter.Order] {
-			included++
-		}
-	}
 
 	ui.Row(c).Height(40).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, "章节").FontSize(13).FontWeight(600).TextColor(textMain).Shrink(0)
+		scope := ui.Segmented(c, &a.chapterScope,
+			"全部", fmt.Sprintf("已排除 %d", list.excludedCount)).Label("章节范围")
+		if scope.Changed() {
+			a.chapterState = ui.ListState{}
+			list = a.chapterListModel()
+		}
 		ui.Spacer(c)
-		ui.Textf(c, "导出 %d / %d 章", included, len(chapters)).FontSize(12).
+		ui.Textf(c, "导出 %d / %d 章", list.included, len(list.chapters)).FontSize(12).
 			TextColor(textSoft).FontFeatures("tnum").Shrink(0)
 		label, color := "编辑", textSoft
 		if a.chapterEditing {
@@ -829,28 +829,89 @@ func (a *app) bookBody(c *ui.Context) {
 		edit.OnClick(func() { a.chapterEditing = !a.chapterEditing })
 	})
 
-	a.chapterList(c)
+	a.chapterList(c, list)
+}
+
+// Which chapters the chapter list shows. Excluded means left out of the
+// export, whether AI suggested it or the person unticked it.
+const (
+	chapterListAll = iota
+	chapterListExcluded
+)
+
+// chapterListModel is one frame's view of the chapter list. The counts and
+// the visible rows come from the same snapshot, so the header, the AI notice
+// and the list cannot disagree about what is excluded.
+type chapterListModel struct {
+	chapters      []Chapter
+	visible       []Chapter
+	excluded      map[int]bool
+	included      int
+	excludedCount int
+	// aiExcluded counts the AI suggestions that still point at an excluded
+	// chapter in the list. Restoring one lowers the count.
+	aiExcluded int
+	suggested  map[int]aiSuggestion
+	scope      int
+}
+
+// chapterListModel reads the chapter list for the current scope in one go.
+func (a *app) chapterListModel() chapterListModel {
+	chapters := a.session.Chapters()
+	excluded := a.session.Excluded()
+	suggested := make(map[int]aiSuggestion, len(a.aiSuggestions))
+	for _, s := range a.aiSuggestions {
+		suggested[s.Order] = s
+	}
+	model := chapterListModel{
+		chapters:  chapters,
+		excluded:  excluded,
+		suggested: suggested,
+		scope:     a.chapterScope,
+	}
+	present := make(map[int]bool, len(chapters))
+	for _, chapter := range chapters {
+		present[chapter.Order] = true
+		leftOut := excluded[chapter.Order]
+		if leftOut {
+			model.excludedCount++
+		} else {
+			model.included++
+		}
+		if model.scope == chapterListAll || leftOut {
+			model.visible = append(model.visible, chapter)
+		}
+	}
+	for _, s := range a.aiSuggestions {
+		if present[s.Order] && excluded[s.Order] {
+			model.aiExcluded++
+		}
+	}
+	return model
 }
 
 // chapterList is the book's chapters, in reading order: each row can be
 // ticked in or out of the export, deleted while editing, and shows what the
 // AI review said about it. It fills whatever height the header above leaves.
-func (a *app) chapterList(c *ui.Context) {
-	chapters := a.session.Chapters()
-	excluded := a.session.Excluded()
+func (a *app) chapterList(c *ui.Context, list chapterListModel) {
 	busy := a.session.Busy()
-	suggested := make(map[int]aiSuggestion, len(a.aiSuggestions))
-	for _, s := range a.aiSuggestions {
-		suggested[s.Order] = s
-	}
 
 	if len(a.aiSuggestions) > 0 || a.aiNoticed {
-		a.aiNoticeBar(c)
+		a.aiNoticeBar(c, list)
 	}
 
-	ui.List(c, &a.chapterState, len(chapters), func(i int) {
-		chapter := chapters[i]
-		on := !excluded[chapter.Order]
+	if list.scope == chapterListExcluded {
+		if len(list.visible) == 0 {
+			a.excludedChaptersEmpty(c)
+			return
+		}
+		ui.Text(c, "这些章节不会写进导出文件，点开仍可阅读。").FontSize(12).TextColor(textSoft).Shrink(0)
+		ui.Box(c).Height(6).Shrink(0)
+	}
+
+	ui.List(c, &a.chapterState, len(list.visible), func(i int) {
+		chapter := list.visible[i]
+		on := !list.excluded[chapter.Order]
 		row := clickableRow(ui.Row(c).Padding(7, 0).Gap(10).AlignItems(ui.Center),
 			"查看 "+chapter.Title, func() { a.openChapter(chapter.Order) })
 		if row.Hovered() {
@@ -892,7 +953,7 @@ func (a *app) chapterList(c *ui.Context) {
 			if !on {
 				titleColor = textFaint
 			}
-			if s, ok := suggested[chapter.Order]; ok {
+			if s, ok := list.suggested[chapter.Order]; ok {
 				detail := "AI 建议排除 · " + aiKindLabel(s.Kind)
 				if s.Reason != "" {
 					detail += " · " + s.Reason
@@ -942,13 +1003,37 @@ func (a *app) chapterList(c *ui.Context) {
 	}).Margin(0, -28, 0, -28).Grow(1).MinHeight(0)
 }
 
+// excludedChaptersEmpty is what the excluded view says when every chapter is
+// back in the export. The way back to the whole list is right there.
+func (a *app) excludedChaptersEmpty(c *ui.Context) {
+	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Gap(6).Children(func() {
+		ui.Text(c, "没有已排除的章节").FontSize(13).FontWeight(500).TextColor(textMain)
+		ui.Text(c, "当前所有章节都会导出。").FontSize(12).TextColor(textSoft)
+		all := ui.Button(c, "查看全部").FontSize(12).Height(26).Padding(0, 12).Radius(6).
+			Background(ui.Transparent).Border(1, separatorStrong).TextColor(accentText)
+		if all.Hovered() {
+			all.Background(fill)
+		}
+		all.Transition(hoverTransition)
+		all.OnClick(func() {
+			a.chapterScope = chapterListAll
+			a.chapterState = ui.ListState{}
+		})
+	})
+}
+
 // aiNoticeBar is the review's answer, in the chapter list itself: what it
-// suggested, and the two ways to undo it without leaving the page.
-func (a *app) aiNoticeBar(c *ui.Context) {
-	count := len(a.aiSuggestions)
-	text := fmt.Sprintf("AI 建议排除 %d 章，已自动取消勾选，可直接改回。", count)
-	if count == 0 {
+// suggested, and the ways to inspect or undo it without leaving the page.
+func (a *app) aiNoticeBar(c *ui.Context, list chapterListModel) {
+	count := list.aiExcluded
+	text := ""
+	switch {
+	case len(a.aiSuggestions) == 0:
 		text = "AI 没有发现重复或非正文的章节。"
+	case count == 0:
+		text = "AI 建议排除的章节已全部恢复。"
+	default:
+		text = fmt.Sprintf("AI 建议排除 %d 章，已自动取消勾选，可直接改回。", count)
 	}
 	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(10).
 		Background(fill).Children(func() {
@@ -964,6 +1049,12 @@ func (a *app) aiNoticeBar(c *ui.Context) {
 			b.OnClick(action)
 		}
 		if count > 0 {
+			if list.scope != chapterListExcluded {
+				quiet("查看已排除", func() {
+					a.chapterScope = chapterListExcluded
+					a.chapterState = ui.ListState{}
+				})
+			}
 			quiet("全部恢复", a.restoreAISuggestions)
 		}
 		quiet("关闭", a.dismissAISuggestions)

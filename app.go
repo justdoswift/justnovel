@@ -58,9 +58,11 @@ type app struct {
 	// open book belongs to, rather than the row selected in the history sheet.
 	pendingDeleteCurrent bool
 
-	// chapterEditing reveals each row's delete action; chapterState is the
-	// list's scroll position.
+	// chapterEditing reveals each row's delete action; chapterScope narrows
+	// the chapter list to the chapters left out of the export; chapterState
+	// is the list's scroll position.
 	chapterEditing bool
+	chapterScope   int
 	chapterState   ui.ListState
 	pendingStop    bool
 	// readerOpen shows one downloaded chapter's text in a card, and

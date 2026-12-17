@@ -87,7 +87,8 @@ func (a *app) startAIScreen() {
 				wanted[s.Order] = true
 			}
 			a.session.ExcludeOrders(orders)
-			for i, chapter := range a.session.Chapters() {
+			list := a.chapterListModel()
+			for i, chapter := range list.visible {
 				if wanted[chapter.Order] {
 					a.chapterState.ScrollIntoView(i)
 					break
@@ -105,6 +106,9 @@ func (a *app) restoreAISuggestions() {
 		if excluded[s.Order] {
 			a.session.toggleChapter(s.Order)
 		}
+	}
+	if a.chapterScope == chapterListExcluded {
+		a.chapterState = ui.ListState{}
 	}
 	a.aiSuggestions = nil
 	a.aiNoticed = false
