@@ -337,3 +337,77 @@ func parseSto9Search(html string, base *url.URL) []SearchHit {
 	}
 	return dedupeHits(hits)
 }
+
+// suduguuSearchURL searches 速读谷 by title. The site reads GET parameters.
+func suduguuSearchURL(query string) string {
+	return "https://www.suduguu.com/i/sor.aspx?key=" + url.QueryEscape(query)
+}
+
+// parseSuduguuSearch reads 速读谷's result cards: each is a .item with the
+// title in an h3 link to /<book>/ and the author after "作者：".
+func parseSuduguuSearch(html string, base *url.URL) []SearchHit {
+	page := decodeEntities(html)
+	itemStart := regexp.MustCompile(`(?is)<div[^>]+class=["'][^"']*\bitem\b[^"']*["'][^>]*>`)
+	starts := itemStart.FindAllStringIndex(page, -1)
+	var hits []SearchHit
+	for i, at := range starts {
+		end := len(page)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		block := page[at[0]:end]
+		titleLinks := allMatches(`<h3[^>]*>\s*<a[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>`, block)
+		if len(titleLinks) == 0 {
+			continue
+		}
+		title := trimParagraph(stripTags(titleLinks[0][1]))
+		if title == "" {
+			continue
+		}
+		author := firstMatchOr(block, `作者[：:]\s*(?:<[^>]+>\s*)*([^<\r\n]+)`)
+		author = trimParagraph(stripTags(author))
+		hits = append(hits, SearchHit{
+			Title:  title,
+			Author: author,
+			URL:    absolute(base, trimParagraph(titleLinks[0][0])),
+		})
+	}
+	return dedupeHits(hits)
+}
+
+// dongtanSearchURL searches 东滩小说 by title.
+func dongtanSearchURL(query string) string {
+	return "http://www.dongtanxs.com/s.php?ie=utf-8&q=" + url.QueryEscape(query)
+}
+
+// parseDongtanSearch reads 东滩小说's result boxes: a bookname link to
+// /dong<id>/ inside an h4, and the author in the .author line below it.
+func parseDongtanSearch(html string, base *url.URL) []SearchHit {
+	page := decodeEntities(html)
+	boxStart := regexp.MustCompile(`(?is)<div[^>]+class=["'][^"']*\bbookbox\b[^"']*["'][^>]*>`)
+	starts := boxStart.FindAllStringIndex(page, -1)
+	var hits []SearchHit
+	for i, at := range starts {
+		end := len(page)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		block := page[at[0]:end]
+		titleLinks := allMatches(`<h4[^>]*class=["'][^"']*bookname[^"']*["'][^>]*>\s*<a[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>`, block)
+		if len(titleLinks) == 0 {
+			continue
+		}
+		title := trimParagraph(stripTags(titleLinks[0][1]))
+		if title == "" {
+			continue
+		}
+		author := firstMatchOr(block, `<div[^>]+class=["'][^"']*\bauthor\b[^"']*["'][^>]*>\s*作者[：:]\s*(?:<[^>]+>\s*)*([^<\r\n]+)`)
+		author = trimParagraph(stripTags(author))
+		hits = append(hits, SearchHit{
+			Title:  title,
+			Author: author,
+			URL:    absolute(base, trimParagraph(titleLinks[0][0])),
+		})
+	}
+	return dedupeHits(hits)
+}

@@ -43,8 +43,10 @@ func (shuba69Adapter) ParseChapter(html string, page *url.URL) (Chapter, error) 
 	return chapterFrom(title, paragraphs), nil
 }
 
-func (shuba69Adapter) SupplementURLs(*url.URL) []*url.URL { return nil }
-func (shuba69Adapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
+func (shuba69Adapter) SupplementURLs(*url.URL) []*url.URL           { return nil }
+func (shuba69Adapter) MetadataURLs(*url.URL) []*url.URL             { return nil }
+func (shuba69Adapter) CatalogPageURLs(string, *url.URL) []*url.URL  { return nil }
+func (shuba69Adapter) NextChapterPageURL(string, *url.URL) *url.URL { return nil }
 
 func (shuba69Adapter) CoverURL(base *url.URL) *url.URL {
 	id := shuba69BookID(base)
@@ -516,8 +518,10 @@ func (piaotianAdapter) ParseChapter(html string, page *url.URL) (Chapter, error)
 	return chapterFrom(title, paragraphs), nil
 }
 
-func (piaotianAdapter) SupplementURLs(*url.URL) []*url.URL { return nil }
-func (piaotianAdapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
+func (piaotianAdapter) SupplementURLs(*url.URL) []*url.URL           { return nil }
+func (piaotianAdapter) MetadataURLs(*url.URL) []*url.URL             { return nil }
+func (piaotianAdapter) CatalogPageURLs(string, *url.URL) []*url.URL  { return nil }
+func (piaotianAdapter) NextChapterPageURL(string, *url.URL) *url.URL { return nil }
 
 func (piaotianAdapter) CoverURL(base *url.URL) *url.URL {
 	id := piaotianBookID(base)
@@ -837,6 +841,9 @@ func (sto9Adapter) MetadataURLs(base *url.URL) []*url.URL {
 	return []*url.URL{u}
 }
 
+func (sto9Adapter) CatalogPageURLs(string, *url.URL) []*url.URL  { return nil }
+func (sto9Adapter) NextChapterPageURL(string, *url.URL) *url.URL { return nil }
+
 // sto9BookID reads the book number of a catalog page.
 func sto9BookID(u *url.URL) string {
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
@@ -1099,8 +1106,10 @@ func (biqugeWikiAdapter) ParseChapter(html string, page *url.URL) (Chapter, erro
 	return chapterFrom(title, paragraphs), nil
 }
 
-func (biqugeWikiAdapter) SupplementURLs(*url.URL) []*url.URL { return nil }
-func (biqugeWikiAdapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
+func (biqugeWikiAdapter) SupplementURLs(*url.URL) []*url.URL           { return nil }
+func (biqugeWikiAdapter) MetadataURLs(*url.URL) []*url.URL             { return nil }
+func (biqugeWikiAdapter) CatalogPageURLs(string, *url.URL) []*url.URL  { return nil }
+func (biqugeWikiAdapter) NextChapterPageURL(string, *url.URL) *url.URL { return nil }
 
 // CoverURL names no address: this site's covers are hashed file names the
 // book's URL does not carry. The catalog page names the cover instead, and
@@ -1119,4 +1128,424 @@ func firstMatchOr(html, pattern string) string {
 		return m
 	}
 	return ""
+}
+
+// suduguuAdapter reads 速读谷's catalog and chapter pages. A catalog has
+// numbered pages, and one chapter can continue across several numbered pages.
+type suduguuAdapter struct{}
+
+func (suduguuAdapter) ParseCatalog(html string, base *url.URL) (BookCatalog, error) {
+	page := decodeEntities(html)
+	title := suduguuTitle(page)
+	author := suduguuAuthor(page)
+	chapters := suduguuChapters(page, base)
+	if title == "" {
+		return BookCatalog{}, errors.New("速读谷目录页里没有解析到书名。")
+	}
+	if len(chapters) == 0 {
+		return BookCatalog{}, errors.New("速读谷目录页里没有找到章节链接，可能站点结构有变化。")
+	}
+	return BookCatalog{
+		Title:       title,
+		Author:      orUnknown(author),
+		SourceURL:   base.String(),
+		Chapters:    chapters,
+		CoverSource: suduguuCoverSource(page, base),
+	}, nil
+}
+
+func (suduguuAdapter) ParseChapter(html string, page *url.URL) (Chapter, error) {
+	doc := decodeEntities(html)
+	title := suduguuChapterTitle(doc)
+	paragraphs := removeLeadingTitles(suduguuParagraphs(doc), title, identityTitle)
+	if len(paragraphs) == 0 {
+		return Chapter{}, errors.New("章节页 " + page.String() + " 抓到的不是正文页，或没有解析到有效正文。")
+	}
+	return chapterFrom(title, paragraphs), nil
+}
+
+func (suduguuAdapter) SupplementURLs(*url.URL) []*url.URL { return nil }
+func (suduguuAdapter) MetadataURLs(*url.URL) []*url.URL   { return nil }
+func (suduguuAdapter) CoverURL(*url.URL) *url.URL         { return nil }
+
+// CatalogPageURLs follows the 下一页 link of the pager. The next page is
+// /<book>/p-2.html, then p-3.html, and so on; the link carries no more
+// information than that, which is why it has to be read from each page.
+func (suduguuAdapter) CatalogPageURLs(html string, page *url.URL) []*url.URL {
+	bookID := suduguuBookID(page)
+	if bookID == "" {
+		return nil
+	}
+	for _, block := range allMatches(`<div[^>]+id=["']pages["'][^>]*>(.*?)</div>`, html) {
+		for _, link := range anchors(block[0]) {
+			if trimParagraph(link.Text) != "下一页" {
+				continue
+			}
+			next := resolveURL(page, link.Href)
+			if next == "" {
+				continue
+			}
+			u := mustParseURL(next)
+			u.Fragment = ""
+			if isSuduguuCatalogPage(u, bookID) && strings.EqualFold(u.Host, page.Host) {
+				return []*url.URL{u}
+			}
+		}
+	}
+	return nil
+}
+
+// NextChapterPageURL follows only the "下一页" link inside the chapter's
+// navigation, never "下一章": later pages of the same chapter share the
+// chapter's number in the file name with a -2, -3 suffix.
+func (suduguuAdapter) NextChapterPageURL(html string, page *url.URL) *url.URL {
+	bookID, baseName := suduguuChapterPage(page)
+	if bookID == "" || baseName == "" {
+		return nil
+	}
+	for _, block := range allMatches(`<div[^>]+class=["'][^"']*\bprenext\b[^"']*["'][^>]*>(.*?)</div>`, html) {
+		for _, link := range anchors(block[0]) {
+			if trimParagraph(link.Text) != "下一页" {
+				continue
+			}
+			next := resolveURL(page, link.Href)
+			if next == "" {
+				continue
+			}
+			u := mustParseURL(next)
+			u.Fragment = ""
+			nextBookID, nextBaseName := suduguuChapterPage(u)
+			if strings.EqualFold(u.Host, page.Host) && nextBookID == bookID && nextBaseName == baseName {
+				return u
+			}
+		}
+	}
+	return nil
+}
+
+// suduguuBookID reads the number of /<book>/ or /<book>/<chapter>.html.
+func suduguuBookID(u *url.URL) string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) == 0 || !allDigits(parts[0]) {
+		return ""
+	}
+	return parts[0]
+}
+
+// suduguuChapterPage splits /<book>/<chapter>-<page>.html into the book and
+// the chapter's own stem. The stem is shared by every page of the chapter.
+func suduguuChapterPage(u *url.URL) (bookID, baseName string) {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 || !allDigits(parts[0]) || !suduChapterFileName(parts[1]) {
+		return "", ""
+	}
+	stem := strings.TrimSuffix(strings.ToLower(parts[1]), ".html")
+	if i := strings.IndexByte(stem, '-'); i >= 0 {
+		stem = stem[:i]
+	}
+	return parts[0], stem
+}
+
+func isSuduguuCatalogPage(u *url.URL, bookID string) bool {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	return len(parts) == 2 && parts[0] == bookID && suduCatalogPageName(parts[1])
+}
+
+func isSuduguuChapterURL(rawURL, bookID string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 || parts[0] != bookID {
+		return false
+	}
+	name := strings.ToLower(parts[1])
+	if !strings.HasSuffix(name, ".html") {
+		return false
+	}
+	return allDigits(strings.TrimSuffix(name, ".html"))
+}
+
+func suduguuTitle(html string) string {
+	patterns := []string{
+		`<div[^>]+class=["'][^"']*\bitemtxt\b[^"']*["'][^>]*>.*?<h1[^>]*>(?:.*?)<a[^>]*>(.*?)</a>`,
+		`<h1[^>]*>(?:.*?)<a[^>]*>(.*?)</a>`,
+		`<title>(.*?)</title>`,
+	}
+	for _, pattern := range patterns {
+		title := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, pattern))))
+		if title == "" {
+			continue
+		}
+		if pattern == `<title>(.*?)</title>` {
+			if i := strings.Index(title, "-"); i > 0 {
+				title = trimParagraph(title[:i])
+			}
+		}
+		if title != "" {
+			return title
+		}
+	}
+	return ""
+}
+
+func suduguuAuthor(html string) string {
+	patterns := []string{
+		`<a[^>]+href=["'][^"']*zuozhe[^"']*["'][^>]*>\s*作者[：:]\s*(.*?)</a>`,
+		`作者[：:]\s*(?:<[^>]+>\s*)*([^<&\r\n]+)`,
+	}
+	for _, pattern := range patterns {
+		if author := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, pattern)))); author != "" {
+			return author
+		}
+	}
+	return ""
+}
+
+// suduguuChapters reads only the full #list blocks. The same page has a
+// smaller "latest chapters" list above it, which would otherwise put three
+// recent chapters before chapter one and give them their wrong reading order.
+func suduguuChapters(html string, base *url.URL) []ChapterRef {
+	bookID := suduguuBookID(base)
+	if bookID == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var chapters []ChapterRef
+	for _, block := range allMatches(`<div[^>]+id=["']list["'][^>]*>(.*?)</div>`, html) {
+		for _, link := range allMatches(`<a[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>`, block[0]) {
+			title := trimParagraph(decodeEntities(stripTags(link[1])))
+			if title == "" {
+				continue
+			}
+			resolved := resolveURL(base, trimParagraph(link[0]))
+			if resolved == "" || seen[resolved] || !isSuduguuChapterURL(resolved, bookID) {
+				continue
+			}
+			seen[resolved] = true
+			chapters = append(chapters, ChapterRef{Title: title, URL: resolved, Order: len(chapters) + 1})
+		}
+	}
+	return chapters
+}
+
+func suduguuCoverSource(html string, base *url.URL) string {
+	src := firstMatchOr(html, `<img[^>]+src=["']([^"']*/files/cover/[^"']+)["']`)
+	if src == "" {
+		return ""
+	}
+	return resolveURL(base, decodeEntities(src))
+}
+
+func suduguuChapterTitle(html string) string {
+	h1 := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, `<h1[^>]*>(.*?)</h1>`))))
+	if i := strings.LastIndex(h1, ">"); i >= 0 {
+		h1 = trimParagraph(h1[i+1:])
+	}
+	if h1 != "" {
+		return h1
+	}
+	title := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, `<title>(.*?)</title>`))))
+	if i := strings.Index(title, "第"); i >= 0 {
+		return trimParagraph(title[i:])
+	}
+	return title
+}
+
+// suduguuParagraphs reads every .con body in the HTML. The crawler joins all
+// pages of a chapter before parsing, so each .con in the joined HTML is one
+// page's prose.
+func suduguuParagraphs(html string) []string {
+	var out []string
+	for _, block := range allMatches(`<div[^>]+class=["'][^"']*\bcon\b[^"']*["'][^>]*>(.*?)</div>`, html) {
+		out = append(out, paragraphsFrom(block[0])...)
+	}
+	return out
+}
+
+// dongtanAdapter reads 东滩小说's book page and chapter pages. Its entire
+// catalog is one long 正文卷 list on the book page.
+type dongtanAdapter struct{}
+
+func (dongtanAdapter) ParseCatalog(html string, base *url.URL) (BookCatalog, error) {
+	page := decodeEntities(html)
+	title := dongtanTitle(page)
+	author := dongtanAuthor(page)
+	chapters := dongtanChapters(page, base)
+	if title == "" {
+		return BookCatalog{}, errors.New("东滩小说目录页里没有解析到书名。")
+	}
+	if len(chapters) == 0 {
+		return BookCatalog{}, errors.New("东滩小说目录页里没有找到章节链接，可能站点结构有变化。")
+	}
+	return BookCatalog{
+		Title:     title,
+		Author:    orUnknown(author),
+		SourceURL: base.String(),
+		Chapters:  chapters,
+	}, nil
+}
+
+func (dongtanAdapter) ParseChapter(html string, page *url.URL) (Chapter, error) {
+	doc := decodeEntities(html)
+	title := dongtanChapterTitle(doc)
+	paragraphs := removeLeadingTitles(dongtanParagraphs(doc), title, identityTitle)
+	if len(paragraphs) == 0 {
+		return Chapter{}, errors.New("章节页 " + page.String() + " 抓到的不是正文页，或没有解析到有效正文。")
+	}
+	return chapterFrom(title, paragraphs), nil
+}
+
+func (dongtanAdapter) SupplementURLs(*url.URL) []*url.URL           { return nil }
+func (dongtanAdapter) MetadataURLs(*url.URL) []*url.URL             { return nil }
+func (dongtanAdapter) CatalogPageURLs(string, *url.URL) []*url.URL  { return nil }
+func (dongtanAdapter) NextChapterPageURL(string, *url.URL) *url.URL { return nil }
+
+func (dongtanAdapter) CoverURL(base *url.URL) *url.URL {
+	id := dongtanBookID(base)
+	if id == "" {
+		return nil
+	}
+	return coverImageURL("http://www.dongtanxs.com", id)
+}
+
+func dongtanBookID(u *url.URL) string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) == 0 {
+		return ""
+	}
+	return dongtanPathBookID(parts[0])
+}
+
+func dongtanTitle(html string) string {
+	patterns := []string{
+		`<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']`,
+		`<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']`,
+		`<div[^>]+class=["'][^"']*\binfo\b[^"']*["'][^>]*>.*?<h2[^>]*>(.*?)</h2>`,
+		`<title[^>]*>(.*?)</title>`,
+	}
+	for _, pattern := range patterns {
+		title := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, pattern))))
+		if title == "" {
+			continue
+		}
+		if pattern == `<title[^>]*>(.*?)</title>` {
+			if i := strings.Index(title, "("); i > 0 {
+				title = trimParagraph(title[:i])
+			}
+			if i := strings.Index(title, "最新章节"); i > 0 {
+				title = trimParagraph(title[:i])
+			}
+		}
+		if title != "" {
+			return title
+		}
+	}
+	return ""
+}
+
+func dongtanAuthor(html string) string {
+	patterns := []string{
+		`<span[^>]*>\s*作者[：:]\s*(.*?)</span>`,
+		`作者[：:]\s*<a[^>]*>(.*?)</a>`,
+		`作者[：:]\s*([^<&\r\n]+)`,
+	}
+	for _, pattern := range patterns {
+		if author := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, pattern)))); author != "" {
+			return author
+		}
+	}
+	return ""
+}
+
+// dongtanChapters reads the 正文卷 part of the catalog. The page repeats the
+// latest dozen chapters above it; reading only the main volume keeps those
+// copies at the end of the book where they belong, rather than inserting
+// them before chapter one.
+func dongtanChapters(html string, base *url.URL) []ChapterRef {
+	bookID := dongtanBookID(base)
+	if bookID == "" {
+		return nil
+	}
+	region := html
+	if start := strings.Index(region, "正文卷"); start >= 0 {
+		region = region[start:]
+		if end := strings.Index(region, "</dt>"); end >= 0 {
+			region = region[end:]
+		}
+		if end := strings.Index(region, "</dl>"); end >= 0 {
+			region = region[:end]
+		}
+	}
+	seen := map[string]bool{}
+	var chapters []ChapterRef
+	for _, link := range allMatches(`<dd[^>]*>\s*<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>`, region) {
+		title := trimParagraph(decodeEntities(stripTags(link[1])))
+		if title == "" {
+			continue
+		}
+		resolved := resolveURL(base, trimParagraph(link[0]))
+		if resolved == "" || seen[resolved] || !isDongtanChapterURL(resolved, bookID) {
+			continue
+		}
+		seen[resolved] = true
+		chapters = append(chapters, ChapterRef{Title: title, URL: resolved, Order: len(chapters) + 1})
+	}
+	return chapters
+}
+
+func isDongtanChapterURL(rawURL, bookID string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "dongtan"+bookID) {
+		return false
+	}
+	name := strings.ToLower(parts[1])
+	if !strings.HasSuffix(name, ".html") {
+		return false
+	}
+	return allDigits(strings.TrimSuffix(name, ".html"))
+}
+
+func dongtanChapterTitle(html string) string {
+	patterns := []string{
+		`<div[^>]+class=["'][^"']*\bcontent\b[^"']*["'][^>]*>\s*<h1[^>]*>(.*?)</h1>`,
+		`<h1[^>]*>(.*?)</h1>`,
+		`<title[^>]*>(.*?)</title>`,
+	}
+	for _, pattern := range patterns {
+		title := trimParagraph(decodeEntities(stripTags(firstMatchOr(html, pattern))))
+		if title == "" {
+			continue
+		}
+		if pattern == `<title[^>]*>(.*?)</title>` {
+			if i := strings.Index(title, "_"); i >= 0 {
+				title = trimParagraph(title[:i])
+			}
+		}
+		if title != "" {
+			return title
+		}
+	}
+	return ""
+}
+
+func dongtanParagraphs(html string) []string {
+	body := firstMatchOr(html, `<div[^>]+id=["']content["'][^>]*>(.*?)</div>`)
+	if body == "" {
+		return nil
+	}
+	var out []string
+	for _, paragraph := range paragraphsFrom(body) {
+		lowered := strings.ToLower(paragraph)
+		if strings.Contains(lowered, "dongtanxs.com") || strings.Contains(paragraph, "请记住本书首发域名") {
+			continue
+		}
+		out = append(out, paragraph)
+	}
+	return out
 }

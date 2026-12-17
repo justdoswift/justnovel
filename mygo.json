@@ -10,7 +10,17 @@
     "notarize": {
       "keychainProfile": "justwrite-notary"
     },
-    "icon": "AppIcon.icon"
+    "icon": "AppIcon.icon",
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSExceptionDomains": {
+          "dongtanxs.com": {
+            "NSExceptionAllowsInsecureHTTPLoads": true,
+            "NSIncludesSubdomains": true
+          }
+        }
+      }
+    }
   },
   "updates": {
     "publicKey": "n2m6KYnuZ5wMY6X1ADIx2KdSY0vVjE5+BvL78/5vZsw=",

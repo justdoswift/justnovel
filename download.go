@@ -72,6 +72,9 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 	}
 
 	workers := downloadWorkers
+	if job.Source.DownloadWorkers > 0 {
+		workers = job.Source.DownloadWorkers
+	}
 	if total-job.Start < workers*2 {
 		workers = 1
 	}

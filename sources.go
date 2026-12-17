@@ -39,8 +39,11 @@ type Source struct {
 	// RetryRateLimitForever keeps waiting on a rate limit, for a site that
 	// answers 429 until it lets the request through.
 	RetryRateLimitForever bool
-	ChapterDelayMin       time.Duration
-	ChapterDelayMax       time.Duration
+	// DownloadWorkers is how many chapter requests may run at once. Zero uses
+	// the app default; a site that rate-limits a burst may need one.
+	DownloadWorkers int
+	ChapterDelayMin time.Duration
+	ChapterDelayMax time.Duration
 
 	// NormalizeCatalog turns a book page, catalog page or chapter page into
 	// the catalog page that lists every chapter, or nil when the address is
@@ -150,6 +153,51 @@ var Sources = []Source{
 		ChapterDelayMax:  1200 * time.Millisecond,
 		NormalizeCatalog: biqugeWikiCatalogURL,
 		SearchURL:        biqugeWikiSearchURL,
+	},
+	{
+		Kind:             SourceSuduguu,
+		Name:             "速读谷",
+		ShortName:        "速读谷",
+		Placeholder:      "粘贴书籍页、目录页或章节页地址",
+		Example:          "https://www.suduguu.com/2/",
+		IdleDetail:       "粘贴速读谷的书籍页、目录页或章节页，回车打开目录；输入书名可以直接搜。",
+		InvalidText:      "请输入速读谷的书籍页、目录页或章节页链接。",
+		SessionTitle:     "速读谷会话",
+		HomeURL:          "https://www.suduguu.com/",
+		CookieDomains:    []string{"suduguu.com"},
+		NavHosts:         []string{"suduguu.com"},
+		RateLimitCodes:   map[int]bool{429: true, 503: true},
+		RateLimitDelay:   4 * time.Second,
+		MaxRateLimitWait: 10,
+		DownloadWorkers:  1,
+		ChapterDelayMin:  1200 * time.Millisecond,
+		ChapterDelayMax:  2400 * time.Millisecond,
+		NormalizeCatalog: suduguuCatalogURL,
+		SearchURL:        suduguuSearchURL,
+		ParseSearch:      parseSuduguuSearch,
+		SearchMarkers:    []string{"搜索：", "本小说"},
+	},
+	{
+		Kind:             SourceDongtan,
+		Name:             "东滩小说",
+		ShortName:        "东滩小说",
+		Placeholder:      "粘贴目录页或章节页地址",
+		Example:          "http://www.dongtanxs.com/dong96761/",
+		IdleDetail:       "粘贴东滩小说的目录页或章节页，回车打开目录。",
+		InvalidText:      "请输入东滩小说的目录页或章节页链接。",
+		SessionTitle:     "东滩小说会话",
+		HomeURL:          "http://www.dongtanxs.com/",
+		CookieDomains:    []string{"dongtanxs.com"},
+		NavHosts:         []string{"dongtanxs.com"},
+		RateLimitCodes:   map[int]bool{429: true},
+		RateLimitDelay:   2 * time.Second,
+		MaxRateLimitWait: 10,
+		ChapterDelayMin:  500 * time.Millisecond,
+		ChapterDelayMax:  1200 * time.Millisecond,
+		NormalizeCatalog: dongtanCatalogURL,
+		SearchURL:        dongtanSearchURL,
+		ParseSearch:      parseDongtanSearch,
+		SearchMarkers:    []string{"so_list bookcase"},
 	},
 }
 
@@ -324,6 +372,122 @@ func biqugeWikiCatalogURL(u *url.URL) *url.URL {
 	return catalog
 }
 
+// suduguuCatalogURL turns a book page, a chapter page or a numbered catalog
+// page into the book's first catalog page: /<book>/. A chapter is
+// /<book>/<chapter>.html, with later pages adding -2, -3 and so on.
+func suduguuCatalogURL(u *url.URL) *url.URL {
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "suduguu.com" && !strings.HasSuffix(host, ".suduguu.com") {
+		return nil
+	}
+	path := strings.Trim(u.Path, "/")
+	if path == "" {
+		return nil
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) > 2 || !allDigits(parts[0]) {
+		return nil
+	}
+	if len(parts) == 2 && !suduCatalogPageName(parts[1]) && !suduChapterFileName(parts[1]) {
+		return nil
+	}
+	catalog, err := url.Parse("https://www.suduguu.com/" + parts[0] + "/")
+	if err != nil {
+		return nil
+	}
+	return catalog
+}
+
+// suduCatalogPageName reports whether a catalog page's file name is one of
+// the numbered pages the pager links to, e.g. p-2.html or index-2.html.
+func suduCatalogPageName(name string) bool {
+	name = strings.ToLower(name)
+	if name == "index.html" {
+		return true
+	}
+	if !strings.HasSuffix(name, ".html") {
+		return false
+	}
+	stem := strings.TrimSuffix(name, ".html")
+	if strings.HasPrefix(stem, "p-") {
+		return allDigits(stem[2:])
+	}
+	if strings.HasPrefix(stem, "index-") {
+		return allDigits(stem[len("index-"):])
+	}
+	return false
+}
+
+// suduChapterFileName reports whether a name looks like a chapter file:
+// 3737703.html, or 3737703-2.html for a later page of the same chapter.
+func suduChapterFileName(name string) bool {
+	name = strings.ToLower(name)
+	if !strings.HasSuffix(name, ".html") {
+		return false
+	}
+	stem := strings.TrimSuffix(name, ".html")
+	if i := strings.IndexByte(stem, '-'); i >= 0 {
+		return allDigits(stem[:i]) && allDigits(stem[i+1:])
+	}
+	return allDigits(stem)
+}
+
+// dongtanCatalogURL turns a book page or chapter page into its canonical
+// catalog page. A book is /dong<id>/; its chapters live under the existing
+// /dongtan<id>/<chapter>.html spelling on the same site.
+func dongtanCatalogURL(u *url.URL) *url.URL {
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "dongtanxs.com" && !strings.HasSuffix(host, ".dongtanxs.com") {
+		return nil
+	}
+	path := strings.Trim(u.Path, "/")
+	if path == "" {
+		return nil
+	}
+	parts := strings.Split(path, "/")
+	id := dongtanPathBookID(parts[0])
+	if id == "" || len(parts) > 2 {
+		return nil
+	}
+	if len(parts) == 2 {
+		name := strings.ToLower(parts[1])
+		if name != "index.html" {
+			if !strings.HasSuffix(name, ".html") || !allDigits(strings.TrimSuffix(name, ".html")) {
+				return nil
+			}
+		}
+	}
+	catalog, err := url.Parse("http://www.dongtanxs.com/dong" + id + "/")
+	if err != nil {
+		return nil
+	}
+	return catalog
+}
+
+// dongtanPathBookID reads the book number from either spelling the site uses
+// in its paths: /dong<id>/ for a catalog and /dongtan<id>/ for its chapters.
+func dongtanPathBookID(segment string) string {
+	lowered := strings.ToLower(segment)
+	if strings.HasPrefix(lowered, "dongtan") {
+		if id := lowered[len("dongtan"):]; allDigits(id) {
+			return id
+		}
+		return ""
+	}
+	if strings.HasPrefix(lowered, "dong") {
+		if id := lowered[len("dong"):]; allDigits(id) {
+			return id
+		}
+	}
+	return ""
+}
+
 func allDigits(s string) bool {
 	if s == "" {
 		return false
@@ -344,6 +508,13 @@ type Adapter interface {
 	ParseChapter(html string, page *url.URL) (Chapter, error)
 	// SupplementURLs are pages holding the rest of a lazily loaded catalog.
 	SupplementURLs(base *url.URL) []*url.URL
+	// CatalogPageURLs reads the next paginated catalog page from the page
+	// just fetched, or nil when this is the last one. It is for sites whose
+	// page count cannot be named from the book URL alone.
+	CatalogPageURLs(html string, page *url.URL) []*url.URL
+	// NextChapterPageURL is the next page of the same chapter when a site
+	// splits one chapter across several pages, or nil when it ends here.
+	NextChapterPageURL(html string, page *url.URL) *url.URL
 	// MetadataURLs are pages carrying the book's title and author, when the
 	// catalog page lacks them.
 	MetadataURLs(base *url.URL) []*url.URL
@@ -360,6 +531,10 @@ func AdapterFor(kind SourceKind) Adapter {
 		return sto9Adapter{}
 	case SourceBiqugeWiki:
 		return biqugeWikiAdapter{}
+	case SourceSuduguu:
+		return suduguuAdapter{}
+	case SourceDongtan:
+		return dongtanAdapter{}
 	default:
 		return shuba69Adapter{}
 	}

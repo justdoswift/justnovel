@@ -17,6 +17,11 @@ const (
 	// SourceBiqugeWiki is biquge.wiki, whose chapters come from a JSON API
 	// rather than from the page itself.
 	SourceBiqugeWiki SourceKind = "biqugewiki"
+	// SourceSuduguu is 速读谷, whose catalog paginates and whose chapters
+	// can span several pages.
+	SourceSuduguu SourceKind = "suduguu"
+	// SourceDongtan is dongtanxs.com, whose whole catalog lives on the book page.
+	SourceDongtan SourceKind = "dongtanxs"
 )
 
 // FontPreset chooses the body font of an exported book.

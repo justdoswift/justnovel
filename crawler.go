@@ -119,7 +119,7 @@ func (c *Crawler) FetchCatalog(ctx context.Context, page string, preferredHTML s
 	}
 
 	if preferredHTML != "" && !looksLikeChallengePage(preferredHTML) {
-		if len(c.adapter.SupplementURLs(base)) > 0 {
+		if len(c.adapter.SupplementURLs(base)) > 0 || len(c.adapter.CatalogPageURLs(preferredHTML, base)) > 0 {
 			if catalog, err := c.parseWithSupplements(ctx, preferredHTML, base); err == nil {
 				return catalog, nil
 			}
@@ -138,14 +138,30 @@ func (c *Crawler) FetchCatalog(ctx context.Context, page string, preferredHTML s
 	return c.parseWithSupplements(ctx, html, base)
 }
 
+// maxCatalogPages bounds a paged catalog, so a site that links its last page
+// back to the first cannot make the app fetch forever.
+const maxCatalogPages = 64
+
+// catalogDocument is one page of a catalog and the address it was fetched
+// from, so a link on later pages still resolves against the right address.
+type catalogDocument struct {
+	html string
+	base *url.URL
+}
+
 func (c *Crawler) parseWithSupplements(ctx context.Context, primary string, base *url.URL) (BookCatalog, error) {
 	primaryCatalog, primaryErr := c.adapter.ParseCatalog(primary, base)
 
 	supplements := c.adapter.SupplementURLs(base)
-	documents := []string{primary}
+	documents := []catalogDocument{{html: primary, base: base}}
+	seen := map[string]bool{base.String(): true}
 	fetchedSupplements := 0
 	var supplementErr error
 	for _, supplement := range supplements {
+		if supplement == nil || seen[supplement.String()] {
+			continue
+		}
+		seen[supplement.String()] = true
 		html, _, err := c.fetch(ctx, supplement.String(), true, nil)
 		if err != nil {
 			supplementErr = err
@@ -155,12 +171,38 @@ func (c *Crawler) parseWithSupplements(ctx context.Context, primary string, base
 			supplementErr = SessionError{"完整目录请求仍然返回挑战页。请确认浏览器面板当前能正常打开这个站点后重试。"}
 			continue
 		}
-		documents = append(documents, html)
+		documents = append(documents, catalogDocument{html: html, base: supplement})
 		fetchedSupplements++
 	}
+
+	// A site that pages its catalog on the same book address (速读谷's
+	// /<book>/p-2.html and so on) cannot name those pages from the address
+	// alone. Ask the page itself for its next link and keep walking until the
+	// page says there is no more. A failed page is an error: quietly returning
+	// part of a catalog would look like a shorter book.
+	for i := 0; i < len(documents); i++ {
+		for _, next := range c.adapter.CatalogPageURLs(documents[i].html, documents[i].base) {
+			if next == nil || seen[next.String()] {
+				continue
+			}
+			if len(documents) >= maxCatalogPages {
+				return BookCatalog{}, DownloadError{fmt.Sprintf("目录页超过 %d 页，已停止读取。", maxCatalogPages)}
+			}
+			seen[next.String()] = true
+			html, _, err := c.fetch(ctx, next.String(), true, nil)
+			if err != nil {
+				return BookCatalog{}, err
+			}
+			if looksLikeChallengePage(html) {
+				return BookCatalog{}, SessionError{"完整目录请求仍然返回挑战页。请确认浏览器面板当前能正常打开这个站点后重试。"}
+			}
+			documents = append(documents, catalogDocument{html: html, base: next})
+		}
+	}
+
 	for _, metadata := range c.adapter.MetadataURLs(base) {
 		if html, _, err := c.fetch(ctx, metadata.String(), true, nil); err == nil && !looksLikeChallengePage(html) {
-			documents = append(documents, html)
+			documents = append(documents, catalogDocument{html: html, base: metadata})
 		}
 	}
 
@@ -172,7 +214,11 @@ func (c *Crawler) parseWithSupplements(ctx context.Context, primary string, base
 	}
 
 	if len(documents) > 1 {
-		if merged, err := c.adapter.ParseCatalog(strings.Join(documents, "\n"), base); err == nil && len(merged.Chapters) > 0 {
+		htmls := make([]string, 0, len(documents))
+		for _, document := range documents {
+			htmls = append(htmls, document.html)
+		}
+		if merged, err := c.adapter.ParseCatalog(strings.Join(htmls, "\n"), base); err == nil && len(merged.Chapters) > 0 {
 			return merged, nil
 		}
 	}
@@ -206,47 +252,50 @@ func (c *Crawler) withMetadata(ctx context.Context, catalog BookCatalog, primary
 	return catalog
 }
 
-// FetchChapter reads one chapter, falling back to the browser panel when the
-// site refuses the request.
+// maxChapterPages bounds how many pages one chapter may continue across: a
+// site with a loop in its 下一页 links cannot make the app fetch forever.
+const maxChapterPages = 32
+
+// FetchChapter reads one chapter, following its later pages when the site
+// splits a chapter across several of them, and falling back to the browser
+// panel when the site refuses a request.
 func (c *Crawler) FetchChapter(ctx context.Context, chapter ChapterRef, onTransport func(Transport)) (Chapter, Transport, error) {
 	if onTransport == nil {
 		onTransport = func(Transport) {}
 	}
 
-	if c.browser != nil && c.browserStreak >= 2 {
-		onTransport(TransportBrowser)
-		if content, ok := c.fetchChapterThroughBrowser(ctx, chapter); ok {
-			c.browserStreak++
-			return content, TransportBrowser, nil
-		}
-	}
-
-	html, transport, err := c.fetch(ctx, chapter.URL, false, onTransport)
+	html, transport, err := c.fetchChapterHTML(ctx, chapter.URL, onTransport)
 	if err != nil {
-		var sessionErr SessionError
-		if errors.As(err, &sessionErr) && c.browser != nil {
-			onTransport(TransportBrowser)
-			browserHTML, browserErr := c.browser(ctx, chapter.URL)
-			if browserErr != nil {
-				c.browserStreak = 0
-				return Chapter{}, transport, DownloadError{fmt.Sprintf("请求 %s 失败。%s 浏览器回退也失败：%s",
-					chapter.URL, sessionErr.Error(), browserErr.Error())}
-			}
-			html, transport = browserHTML, TransportBrowser
-			c.browserStreak++
-		} else {
-			c.browserStreak = 0
-			return Chapter{}, transport, chapterError(chapter, err)
+		return Chapter{}, transport, chapterError(chapter, err)
+	}
+	pages := []string{html}
+	pageURLs := []*url.URL{mustParseURL(chapter.URL)}
+	seen := map[string]bool{pageURLs[0].String(): true}
+	for {
+		next := c.adapter.NextChapterPageURL(pages[len(pages)-1], pageURLs[len(pageURLs)-1])
+		if next == nil {
+			break
 		}
-	} else {
-		c.browserStreak = 0
+		if len(pages) >= maxChapterPages {
+			return Chapter{}, transport, chapterError(chapter,
+				fmt.Errorf("章节分页超过 %d 页，已停止读取。", maxChapterPages))
+		}
+		key := next.String()
+		if seen[key] {
+			return Chapter{}, transport, chapterError(chapter,
+				errors.New("章节的下一页链接指回了已经读过的页面。"))
+		}
+		seen[key] = true
+		nextHTML, nextTransport, err := c.fetchChapterHTML(ctx, key, onTransport)
+		if err != nil {
+			return Chapter{}, transport, chapterError(chapter, fmt.Errorf("第 %d 页：%w", len(pages)+1, err))
+		}
+		pages = append(pages, nextHTML)
+		pageURLs = append(pageURLs, next)
+		transport = nextTransport
 	}
 
-	if looksLikeChallengePage(html) {
-		return Chapter{}, transport, SessionError{"章节页仍然返回 Cloudflare 挑战页。请确认浏览器面板当前能正常打开这个站点后重试。"}
-	}
-
-	content, err := c.adapter.ParseChapter(html, mustParseURL(chapter.URL))
+	content, err := c.adapter.ParseChapter(strings.Join(pages, "\n"), pageURLs[0])
 	if err != nil {
 		return Chapter{}, transport, chapterError(chapter, err)
 	}
@@ -254,19 +303,55 @@ func (c *Crawler) FetchChapter(ctx context.Context, chapter ChapterRef, onTransp
 	return content, transport, nil
 }
 
-// fetchChapterThroughBrowser reads a chapter in the browser panel and parses
-// it, reporting whether it succeeded.
-func (c *Crawler) fetchChapterThroughBrowser(ctx context.Context, chapter ChapterRef) (Chapter, bool) {
-	html, err := c.browser(ctx, chapter.URL)
-	if err != nil || looksLikeChallengePage(html) {
-		return Chapter{}, false
+// fetchChapterHTML loads one page of a chapter, falling back to the browser
+// panel when the site refuses the plain request.
+func (c *Crawler) fetchChapterHTML(ctx context.Context, page string, onTransport func(Transport)) (string, Transport, error) {
+	if c.browser != nil && c.browserStreak >= 2 {
+		onTransport(TransportBrowser)
+		if html, ok := c.fetchChapterThroughBrowser(ctx, page); ok {
+			c.browserStreak++
+			return html, TransportBrowser, nil
+		}
 	}
-	content, err := c.adapter.ParseChapter(html, mustParseURL(chapter.URL))
+
+	html, transport, err := c.fetch(ctx, page, false, onTransport)
 	if err != nil {
-		return Chapter{}, false
+		var sessionErr SessionError
+		if errors.As(err, &sessionErr) && c.browser != nil {
+			onTransport(TransportBrowser)
+			browserHTML, browserErr := c.browser(ctx, page)
+			if browserErr != nil {
+				c.browserStreak = 0
+				return "", transport, DownloadError{fmt.Sprintf("请求 %s 失败。%s 浏览器回退也失败：%s",
+					page, sessionErr.Error(), browserErr.Error())}
+			}
+			html, transport = browserHTML, TransportBrowser
+			c.browserStreak++
+		} else {
+			c.browserStreak = 0
+			return "", transport, err
+		}
+	} else {
+		c.browserStreak = 0
 	}
-	content.Order = chapter.Order
-	return content, true
+
+	if looksLikeChallengePage(html) {
+		return "", transport, SessionError{"章节页仍然返回 Cloudflare 挑战页。请确认浏览器面板当前能正常打开这个站点后重试。"}
+	}
+	return html, transport, nil
+}
+
+// fetchChapterThroughBrowser reads a page in the browser panel and checks
+// that the adapter can parse it, reporting whether it succeeded.
+func (c *Crawler) fetchChapterThroughBrowser(ctx context.Context, page string) (string, bool) {
+	html, err := c.browser(ctx, page)
+	if err != nil || looksLikeChallengePage(html) {
+		return "", false
+	}
+	if _, err := c.adapter.ParseChapter(html, mustParseURL(page)); err != nil {
+		return "", false
+	}
+	return html, true
 }
 
 func chapterError(chapter ChapterRef, err error) error {
