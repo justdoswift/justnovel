@@ -807,11 +807,15 @@ func (a *app) bookBody(c *ui.Context) {
 
 	ui.Row(c).Height(40).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, "章节").FontSize(13).FontWeight(600).TextColor(textMain).Shrink(0)
-		scope := ui.Segmented(c, &a.chapterScope,
-			"全部", fmt.Sprintf("已排除 %d", list.excludedCount)).Label("章节范围")
-		if scope.Changed() {
-			a.chapterState = ui.ListState{}
-			list = a.chapterListModel()
+		// The filter is only a different way to read the same list: both
+		// choices share one quiet track, and it stays out of the way while
+		// every chapter is in the export.
+		if list.excludedCount > 0 || a.chapterScope == chapterListExcluded {
+			scope := chapterScopeSwitch(c, &a.chapterScope, list.excludedCount)
+			if scope.Changed() {
+				a.chapterState = ui.ListState{}
+				list = a.chapterListModel()
+			}
 		}
 		ui.Spacer(c)
 		ui.Textf(c, "导出 %d / %d 章", list.included, len(list.chapters)).FontSize(12).
@@ -830,6 +834,42 @@ func (a *app) bookBody(c *ui.Context) {
 	})
 
 	a.chapterList(c, list)
+}
+
+// chapterScopeSwitch is the chapter list's filter: every chapter, or only
+// the ones left out of the export. Both choices sit on one soft track so
+// they read as a single control; the chosen one is a small white tab with
+// the darker label. No border or shadow: it stays the weight of a quiet
+// action beside the heading. Track.Changed reports a new choice.
+func chapterScopeSwitch(c *ui.Context, scope *int, excludedCount int) ui.Element {
+	parts := ui.SegmentedBase(c, scope, 2)
+	parts.Track.AlignItems(ui.Center).Gap(2).Padding(2).Radius(8).
+		Background(fill).Label("章节范围")
+	parts.Track.Children(func() {
+		labels := []string{"全部", fmt.Sprintf("已排除 %d", excludedCount)}
+		for i, label := range labels {
+			seg := parts.Segment(i)
+			active := *scope == i
+			seg.Height(22).Padding(0, 8).Radius(6).
+				Background(ui.Transparent).Border(0, ui.Transparent).
+				Transition(hoverTransition)
+			color, weight := textSoft, 400
+			switch {
+			case active:
+				seg.Background(contentBg)
+				color, weight = textMain, 500
+			case seg.Hovered():
+				seg.Background(fill)
+				color = textMain
+			}
+			seg.FontSize(12).TextColor(color)
+			seg.Children(func() {
+				ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(color).
+					FontFeatures("tnum").MaxLines(1)
+			})
+		}
+	})
+	return parts.Track
 }
 
 // Which chapters the chapter list shows. Excluded means left out of the
