@@ -199,6 +199,29 @@ var Sources = []Source{
 		ParseSearch:      parseDongtanSearch,
 		SearchMarkers:    []string{"so_list bookcase"},
 	},
+	{
+		Kind:             SourceHuanmeng,
+		Name:             "幻梦轻小说",
+		ShortName:        "幻梦轻小说",
+		Placeholder:      "粘贴书籍页或章节页地址",
+		Example:          "https://www.huanmengacg.com/index.php/book/info/4967",
+		IdleDetail:       "粘贴幻梦轻小说的书籍页或章节页，回车打开目录；输入书名可以直接搜。",
+		InvalidText:      "请输入幻梦轻小说的书籍页或章节页链接。",
+		SessionTitle:     "幻梦轻小说会话",
+		HomeURL:          "https://www.huanmengacg.com/",
+		CookieDomains:    []string{"huanmengacg.com"},
+		NavHosts:         []string{"huanmengacg.com"},
+		RateLimitCodes:   map[int]bool{429: true, 503: true},
+		RateLimitDelay:   3 * time.Second,
+		MaxRateLimitWait: 10,
+		DownloadWorkers:  1,
+		ChapterDelayMin:  400 * time.Millisecond,
+		ChapterDelayMax:  900 * time.Millisecond,
+		NormalizeCatalog: huanmengCatalogURL,
+		SearchURL:        huanmengSearchURL,
+		ParseSearch:      parseHuanmengSearch,
+		SearchMarkers:    []string{"相关搜索结果"},
+	},
 }
 
 // MenuName is what the source menu shows: the short name when it has one.
@@ -470,6 +493,28 @@ func dongtanCatalogURL(u *url.URL) *url.URL {
 	return catalog
 }
 
+// huanmengCatalogURL turns a huanmengacg.com book page or chapter page into
+// the book info page that lists every chapter. The site's catalog pager is
+// client-side, so the single book page already holds the whole book.
+func huanmengCatalogURL(u *url.URL) *url.URL {
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "huanmengacg.com" && !strings.HasSuffix(host, ".huanmengacg.com") {
+		return nil
+	}
+	id := huanmengBookID(u)
+	if id == "" {
+		return nil
+	}
+	catalog, err := url.Parse("https://www.huanmengacg.com/index.php/book/info/" + id)
+	if err != nil {
+		return nil
+	}
+	return catalog
+}
+
 // dongtanPathBookID reads the book number from either spelling the site uses
 // in its paths: /dong<id>/ for a catalog and /dongtan<id>/ for its chapters.
 func dongtanPathBookID(segment string) string {
@@ -535,6 +580,8 @@ func AdapterFor(kind SourceKind) Adapter {
 		return suduguuAdapter{}
 	case SourceDongtan:
 		return dongtanAdapter{}
+	case SourceHuanmeng:
+		return huanmengAdapter{}
 	default:
 		return shuba69Adapter{}
 	}

@@ -22,6 +22,10 @@ const (
 	SourceSuduguu SourceKind = "suduguu"
 	// SourceDongtan is dongtanxs.com, whose whole catalog lives on the book page.
 	SourceDongtan SourceKind = "dongtanxs"
+	// SourceHuanmeng is huanmengacg.com (幻梦轻小说), whose book page carries
+	// the whole volume catalog and whose chapter pages are scrambled by CSS
+	// order and sprinkled with decoy paragraphs.
+	SourceHuanmeng SourceKind = "huanmengacg"
 )
 
 // FontPreset chooses the body font of an exported book.
