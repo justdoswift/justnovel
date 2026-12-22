@@ -43,6 +43,9 @@ type Crawler struct {
 	agent   string
 	referer string
 	browser BrowserLoader
+	// byteLoader reads a file through the browser session when the plain
+	// request is refused, such as an illustration behind the site's check.
+	byteLoader func(context.Context, string) ([]byte, error)
 	// browserStreak counts chapters in a row the site refused to the plain
 	// HTTP client, so a blocked site is read through the browser at once
 	// instead of paying a refused request for every chapter.
@@ -54,6 +57,12 @@ type Crawler struct {
 
 // SetWaitReporter sets what hears about a rate-limit wait.
 func (c *Crawler) SetWaitReporter(fn func(time.Duration)) { c.onWait = fn }
+
+// SetByteLoader sets the browser-session file reader used as a fallback for
+// illustration downloads.
+func (c *Crawler) SetByteLoader(fn func(context.Context, string) ([]byte, error)) {
+	c.byteLoader = fn
+}
 
 // NewCrawler builds a crawler of the source.
 func NewCrawler(source Source, agent, referer string, cookies []*http.Cookie, browser BrowserLoader) *Crawler {
@@ -300,7 +309,80 @@ func (c *Crawler) FetchChapter(ctx context.Context, chapter ChapterRef, onTransp
 		return Chapter{}, transport, chapterError(chapter, err)
 	}
 	content.Order = chapter.Order
+	c.fetchChapterImages(ctx, &content)
 	return content, transport, nil
+}
+
+// fetchChapterImages downloads the chapter's illustrations in reading order.
+// A failed illustration never fails the chapter: the text or placeholder stays
+// usable, and EPUB writes only the images that actually arrived.
+func (c *Crawler) fetchChapterImages(ctx context.Context, content *Chapter) {
+	for i := range content.Images {
+		image := &content.Images[i]
+		if len(image.Data) > 0 || image.URL == "" {
+			continue
+		}
+		data, err := c.fetchImage(ctx, image.URL)
+		if err != nil {
+			continue
+		}
+		mediaType, ext, ok := sniffCover(data)
+		if !ok {
+			continue
+		}
+		image.Data = data
+		image.MediaType = mediaType
+		image.Ext = ext
+	}
+}
+
+func (c *Crawler) fetchImage(ctx context.Context, page string) ([]byte, error) {
+	data, err := c.fetchImageHTTP(ctx, page)
+	if err == nil {
+		return data, nil
+	}
+	if c.byteLoader != nil {
+		if fallback, fallbackErr := c.byteLoader(ctx, page); fallbackErr == nil && len(fallback) > 0 {
+			return fallback, nil
+		}
+	}
+	return nil, err
+}
+
+func (c *Crawler) fetchImageHTTP(ctx context.Context, page string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, page, nil)
+	if err != nil {
+		return nil, DownloadError{"图片 URL 无效：" + page}
+	}
+	agent := c.agent
+	if agent == "" {
+		agent = "JustNovel"
+	}
+	req.Header.Set("User-Agent", agent)
+	req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "zh-CN,zh-Hans;q=0.9,en;q=0.6")
+	if c.referer != "" {
+		req.Header.Set("Referer", c.referer)
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, DownloadError{err.Error()}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, DownloadError{fmt.Sprintf("请求图片 %s 失败：HTTP %d。", page, resp.StatusCode)}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 24<<20))
+	if err != nil {
+		return nil, DownloadError{err.Error()}
+	}
+	if len(data) == 0 {
+		return nil, DownloadError{"图片内容为空：" + page}
+	}
+	return data, nil
 }
 
 // fetchChapterHTML loads one page of a chapter, falling back to the browser

@@ -40,19 +40,22 @@ func (huanmengAdapter) ParseChapter(html string, page *url.URL) (Chapter, error)
 	doc := decodeEntities(html)
 	title := huanmengChapterTitle(doc)
 	paragraphs := removeLeadingTitles(huanmengParagraphs(doc), title, identityTitle)
-	if len(paragraphs) == 0 {
+	images := huanmengImages(doc, page)
+	imageOnly := false
+	if len(paragraphs) == 0 && len(images) > 0 {
 		// Volumes in light novels have illustration chapters that hold only
-		// images, with no prose at all. They are real chapters, so keep a
-		// placeholder paragraph rather than failing the whole download on
-		// one of them.
-		if count := huanmengImageCount(doc); count > 0 {
-			paragraphs = []string{fmt.Sprintf("（本章为插图，共 %d 张）", count)}
-		}
+		// images, with no prose at all. Keep a placeholder for text readers,
+		// and carry the ordered image list so EPUB can embed them.
+		paragraphs = []string{fmt.Sprintf("（本章为插图，共 %d 张）", len(images))}
+		imageOnly = true
 	}
 	if len(paragraphs) == 0 {
 		return Chapter{}, errors.New("章节页 " + page.String() + " 抓到的不是正文页，或没有解析到有效正文。")
 	}
-	return chapterFrom(title, paragraphs), nil
+	chapter := chapterFrom(title, paragraphs)
+	chapter.Images = images
+	chapter.ImageOnly = imageOnly
+	return chapter, nil
 }
 
 func (huanmengAdapter) SupplementURLs(*url.URL) []*url.URL           { return nil }
@@ -236,12 +239,77 @@ func huanmengChapterTitle(html string) string {
 	return ""
 }
 
-func huanmengImageCount(html string) int {
+// huanmengImages reads the images inside the chapter's content div in
+// reading order. They live in paragraphs carrying the same CSS order as the
+// prose; decoy paragraphs with the content's data-c class are dropped.
+func huanmengImages(html string, base *url.URL) []ChapterImage {
 	matches := allMatches(`<div([^>]*id="content"[^>]*)>(.*?)</div>`, html)
 	if len(matches) == 0 {
-		return 0
+		return nil
 	}
-	return len(allMatches(`<img[^>]*src="([^"]+)"`, matches[0][1]))
+	attrs, body := matches[0][0], matches[0][1]
+	noiseClass := trimParagraph(firstMatchOr(attrs, `data-c="([^"]+)"`))
+	type piece struct {
+		order int
+		seq   int
+		url   string
+	}
+	var pieces []piece
+	seq := 0
+	for _, p := range allMatches(`<p([^>]*)>(.*?)</p>`, body) {
+		pAttrs, inner := p[0], p[1]
+		if noiseClass != "" {
+			cls := firstMatchOr(pAttrs, `class="([^"]*)"`)
+			skip := false
+			for _, token := range strings.Fields(cls) {
+				if token == noiseClass {
+					skip = true
+					break
+				}
+			}
+			if skip {
+				continue
+			}
+		}
+		order := 1 << 30
+		if raw := firstMatchOr(pAttrs, `order: *([0-9]+)`); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil {
+				order = n
+			}
+		}
+		for _, img := range allMatches(`(<img[^>]*>)`, inner) {
+			tag := img[0]
+			src := ""
+			for _, attr := range []string{"data-original", "data-src", "src"} {
+				value := trimParagraph(decodeEntities(firstMatchOr(tag, attr+`="([^"]+)"`)))
+				if value == "" || strings.HasPrefix(strings.ToLower(value), "data:") {
+					continue
+				}
+				src = value
+				break
+			}
+			if src == "" {
+				continue
+			}
+			resolved := resolveURL(base, src)
+			if resolved == "" {
+				continue
+			}
+			pieces = append(pieces, piece{order: order, seq: seq, url: resolved})
+			seq++
+		}
+	}
+	sort.SliceStable(pieces, func(i, j int) bool {
+		if pieces[i].order != pieces[j].order {
+			return pieces[i].order < pieces[j].order
+		}
+		return pieces[i].seq < pieces[j].seq
+	})
+	out := make([]ChapterImage, 0, len(pieces))
+	for _, piece := range pieces {
+		out = append(out, ChapterImage{URL: piece.url})
+	}
+	return out
 }
 
 func huanmengChromeLine(line string) bool {

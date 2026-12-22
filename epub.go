@@ -14,6 +14,8 @@ func BuildEPUB(settings ExportSettings, chapters []Chapter) ([]byte, error) {
 	var buf bytes.Buffer
 	archive := zip.NewWriter(&buf)
 
+	images, chapterImages := collectEPUBImages(chapters)
+
 	// The mimetype entry must come first and stay uncompressed.
 	mimetype, err := archive.CreateHeader(&zip.FileHeader{Name: "mimetype", Method: zip.Store})
 	if err != nil {
@@ -33,7 +35,7 @@ func BuildEPUB(settings ExportSettings, chapters []Chapter) ([]byte, error) {
 		{"OEBPS/stylesheet.css", stylesheet(settings)},
 		{"OEBPS/title.xhtml", xhtmlDocument(settings.Title, titlePage(settings))},
 		{"OEBPS/nav.xhtml", xhtmlDocument("目录", navigation(chapters))},
-		{"OEBPS/content.opf", packageDocument(settings, chapters)},
+		{"OEBPS/content.opf", packageDocument(settings, chapters, images)},
 	}
 	for _, file := range files {
 		if err := writeFile(archive, file.name, []byte(file.body)); err != nil {
@@ -47,8 +49,21 @@ func BuildEPUB(settings ExportSettings, chapters []Chapter) ([]byte, error) {
 		}
 	}
 
-	for _, chapter := range chapters {
-		body := "<h2>" + xmlEscaped(chapter.Title) + "</h2>\n" + chapterHTML(chapter)
+	for _, image := range images {
+		if err := writeFile(archive, "OEBPS/"+image.name, image.data); err != nil {
+			return nil, err
+		}
+	}
+
+	for i, chapter := range chapters {
+		body := "<h2>" + xmlEscaped(chapter.Title) + "</h2>\n"
+		// A chapter made only of plates shows its images; the placeholder is
+		// only there for text-only readers and for a run where no image was
+		// fetched.
+		if !(chapter.ImageOnly && len(chapterImages[i]) > 0) {
+			body += chapterHTML(chapter)
+		}
+		body += chapterImagesHTML(chapterImages[i])
 		if err := writeFile(archive, "OEBPS/"+chapterFileName(chapter.Order), []byte(xhtmlDocument(chapter.Title, body))); err != nil {
 			return nil, err
 		}
@@ -58,6 +73,52 @@ func BuildEPUB(settings ExportSettings, chapters []Chapter) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+type epubImage struct {
+	name      string
+	mediaType string
+	data      []byte
+}
+
+// collectEPUBImages names every embedded illustration and groups them by
+// chapter position. Using the position rather than the chapter order keeps
+// names unique even when two chapters share an order number.
+func collectEPUBImages(chapters []Chapter) ([]epubImage, [][]epubImage) {
+	var files []epubImage
+	perChapter := make([][]epubImage, len(chapters))
+	for ci, chapter := range chapters {
+		for ii, image := range chapter.Images {
+			if len(image.Data) == 0 {
+				continue
+			}
+			mediaType, ext, ok := sniffCover(image.Data)
+			if !ok {
+				continue
+			}
+			file := epubImage{
+				name:      fmt.Sprintf("images/chapter-%03d-%02d.%s", ci+1, ii+1, ext),
+				mediaType: mediaType,
+				data:      image.Data,
+			}
+			files = append(files, file)
+			perChapter[ci] = append(perChapter[ci], file)
+		}
+	}
+	return files, perChapter
+}
+
+func chapterImagesHTML(images []epubImage) string {
+	if len(images) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<div class=\"illustrations\">\n")
+	for i, image := range images {
+		fmt.Fprintf(&b, "<div class=\"illustration\"><img src=\"%s\" alt=\"插图 %d\"/></div>\n", xmlEscaped(image.name), i+1)
+	}
+	b.WriteString("</div>\n")
+	return b.String()
 }
 
 func writeFile(archive *zip.Writer, name string, body []byte) error {
@@ -79,6 +140,8 @@ a { color: inherit; text-decoration: none; }
 .title-page { text-align: center; }
 .title-page h1, .title-page .meta { text-indent: 0; }
 .cover-image { display: block; max-width: min(100%%, 28rem); max-height: 70vh; margin: 0 auto 2rem; border-radius: 0.75rem; }
+.illustration { margin: 1.2em 0; text-align: center; text-indent: 0; }
+.illustration img { display: block; max-width: 100%%; height: auto; margin: 0 auto; border-radius: 0.5rem; }
 `, settings.BodyFont.CSSFamily())
 }
 
@@ -112,7 +175,7 @@ func navigation(chapters []Chapter) string {
 	return b.String()
 }
 
-func packageDocument(settings ExportSettings, chapters []Chapter) string {
+func packageDocument(settings ExportSettings, chapters []Chapter, images []epubImage) string {
 	manifest := []string{
 		`<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
 		`<item id="style" href="stylesheet.css" media-type="text/css"/>`,
@@ -121,6 +184,10 @@ func packageDocument(settings ExportSettings, chapters []Chapter) string {
 	if len(settings.CoverImage) > 0 {
 		manifest = append(manifest, fmt.Sprintf(`<item id="cover-image" href="%s" media-type="%s" properties="cover-image"/>`,
 			xmlEscaped(coverFileName(settings)), xmlEscaped(settings.CoverType)))
+	}
+	for i, image := range images {
+		manifest = append(manifest, fmt.Sprintf(`<item id="image-%d" href="%s" media-type="%s"/>`,
+			i+1, xmlEscaped(image.name), xmlEscaped(image.mediaType)))
 	}
 	// The manifest id is the chapter's position in the spine, not its order
 	// number: a book with a skipped chapter can hold two chapters whose order

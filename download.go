@@ -91,6 +91,7 @@ func (s *Session) runDownload(ctx context.Context, job Job, _ *Crawler) {
 			defer wg.Done()
 			// One crawler per worker: it remembers a run of browser fallbacks.
 			crawler := NewCrawler(job.Source, s.panel.Agent(), job.Catalog.SourceURL, s.panel.Cookies(), loader)
+			crawler.SetByteLoader(s.panel.FetchBytes)
 			for index := range work {
 				if ctx.Err() != nil || halt.Load() {
 					return

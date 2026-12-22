@@ -84,6 +84,14 @@ type ChapterRef struct {
 	Order int    `json:"order"`
 }
 
+// ChapterImage is one illustration in a downloaded chapter.
+type ChapterImage struct {
+	URL       string `json:"url,omitempty"`
+	Data      []byte `json:"data,omitempty"`
+	MediaType string `json:"mediaType,omitempty"`
+	Ext       string `json:"ext,omitempty"`
+}
+
 // Chapter is a downloaded chapter.
 type Chapter struct {
 	Title     string `json:"title"`
@@ -92,6 +100,10 @@ type Chapter struct {
 	// TookMs is how long fetching this chapter took, for the chapter list's
 	// elapsed-time column. Older records have none.
 	TookMs int64 `json:"tookMs,omitempty"`
+	// Images are illustrations in reading order. ImageOnly marks a chapter
+	// whose text is just the placeholder for those illustrations.
+	Images    []ChapterImage `json:"images,omitempty"`
+	ImageOnly bool           `json:"imageOnly,omitempty"`
 }
 
 // Took is the chapter's fetch time.
