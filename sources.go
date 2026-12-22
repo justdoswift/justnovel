@@ -60,6 +60,11 @@ type Source struct {
 	// carries: what tells a real "no such book" from a broken endpoint
 	// answering with an ordinary page.
 	SearchMarkers []string
+	// SearchFallbacks lists other keywords to try, in order, when the site's
+	// search for the query turns up nothing. A site that matches titles
+	// literally can miss a query that omits a particle the title carries;
+	// a shorter keyword taken from the query can still match.
+	SearchFallbacks func(query string) []string
 }
 
 // Sources lists the sites the app reads, in the order the source menu shows
@@ -220,6 +225,7 @@ var Sources = []Source{
 		NormalizeCatalog: huanmengCatalogURL,
 		SearchURL:        huanmengSearchURL,
 		ParseSearch:      parseHuanmengSearch,
+		SearchFallbacks:  huanmengSearchFallbacks,
 		SearchMarkers:    []string{"相关搜索结果"},
 	},
 }

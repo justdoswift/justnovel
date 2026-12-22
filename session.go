@@ -71,6 +71,11 @@ type Session struct {
 	// than over plain HTTP, so the page has to be in front while it does.
 	// A plain search never brings the page forward.
 	panelSearch bool
+	// searchQueries holds the keywords for the browser search in flight, in
+	// order: the typed query first, then any shorter fallbacks the source
+	// offers. searchIndex is the keyword the panel is showing now.
+	searchQueries []string
+	searchIndex   int
 	// stopping tells the download goroutine that the run was stopped on
 	// purpose, rather than paused. It is atomic because the goroutine reads it
 	// while the UI thread writes it, without taking the lock.

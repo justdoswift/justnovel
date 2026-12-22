@@ -109,16 +109,29 @@ func (p *browserPanel) attach(browser *browserWindow, view *mygo.WebView) {
 		}
 	})
 	view.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) {
-		log.Printf("[browser] title: %s", e.Title)
-		p.mu.Lock()
-		p.title = e.Title
-		p.mu.Unlock()
-
-		lowered := strings.ToLower(e.Title)
-		if strings.Contains(lowered, "page not found") || strings.Contains(lowered, "just a moment") {
-			p.set("站点返回了拦截页，请完成验证。", false)
-		}
+		p.updateTitle(e.Title)
 	})
+}
+
+// updateTitle records a page title as the page reports it. A challenge page
+// briefly titles itself "Just a moment..." while the real page is still on its
+// way; treating that as a finished load cleared loading, so the results page
+// that followed was dropped as a stray and its results were never read. The
+// title is only a hint here: finishedLoading decides when the page has settled
+// and what it contains.
+func (p *browserPanel) updateTitle(title string) {
+	log.Printf("[browser] title: %s", title)
+	lowered := strings.ToLower(title)
+	blocked := strings.Contains(lowered, "page not found") || strings.Contains(lowered, "just a moment")
+	p.mu.Lock()
+	p.title = title
+	if blocked {
+		p.status = "站点返回了拦截页，请完成验证。"
+	}
+	p.mu.Unlock()
+	if blocked {
+		p.invalidate()
+	}
 }
 
 // finishedLoading decides what a finished page load means. It runs off the UI

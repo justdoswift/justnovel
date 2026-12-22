@@ -625,9 +625,27 @@ func (s *Session) searchThroughBrowser(query string) {
 }
 
 func (s *Session) searchThroughBrowserLocked(query string, op uint64) {
+	s.panelSearch = true
+	s.searchQueries = s.source.searchQueries(query)
+	s.searchIndex = 0
+	s.openBrowserSearchLocked(op)
+}
+
+// openBrowserSearchLocked points the panel at the keyword the browser search
+// is on. The first keyword is what the person typed; later ones are shorter
+// fallbacks tried only when the site answered the previous one with no books.
+func (s *Session) openBrowserSearchLocked(op uint64) {
+	if len(s.searchQueries) == 0 || s.searchIndex >= len(s.searchQueries) {
+		return
+	}
+	query := s.searchQueries[s.searchIndex]
 	log.Printf("[session] searching %q in browser on %s", query, s.source.Name)
 	s.panelSearch = true
-	s.setPhaseLocked(PhaseSearching, fmt.Sprintf("在浏览器里搜索「%s」…", query), "")
+	if s.searchIndex == 0 {
+		s.setPhaseLocked(PhaseSearching, fmt.Sprintf("在浏览器里搜索「%s」…", query), "")
+	} else {
+		s.setPhaseLocked(PhaseSearching, fmt.Sprintf("「%s」没有结果，正在用「%s」再搜…", s.searchQueries[0], query), "")
+	}
 	s.panel.OnLoaded(func() { s.readSearchResults(op) })
 	if s.source.Kind == SourceSto9 || s.source.Kind == SourceShuba69 {
 		s.panel.Open(s.source.HomeURL)
@@ -685,7 +703,13 @@ func (s *Session) readSearchResults(op uint64) {
 		if !s.operationCurrentLocked(op) || s.phase != PhaseSearching {
 			return
 		}
-		s.finishSearchForOperationLocked(op, s.source.parseSearch(html, base))
+		hits := s.source.parseSearch(html, base)
+		if len(hits) == 0 && s.searchIndex+1 < len(s.searchQueries) {
+			s.searchIndex++
+			s.openBrowserSearchLocked(op)
+			return
+		}
+		s.finishSearchForOperationLocked(op, hits)
 	})
 }
 
@@ -720,6 +744,8 @@ func (s *Session) finishSearchLocked(hits []SearchHit) {
 		s.searchDeadline.Stop()
 		s.searchDeadline = nil
 	}
+	s.searchQueries = nil
+	s.searchIndex = 0
 	s.panel.ClearLoaded()
 	s.hits = hits
 	if len(hits) == 0 {

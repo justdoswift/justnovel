@@ -41,6 +41,26 @@ func searchDirectlyWith(ctx context.Context, source Source, query string, sessio
 	if source.Kind == SourceBiqugeWiki {
 		return searchBiqugeWiki(ctx, query)
 	}
+	// Most sources try only the typed query. A source with fallbacks (such as
+	// one whose search matches titles literally) tries each shorter keyword in
+	// turn and stops at the first that finds books.
+	var last []SearchHit
+	for _, keyword := range source.searchQueries(query) {
+		hits, blocked, err := searchDirectlyOnce(ctx, source, keyword, session, watch)
+		if err != nil || blocked {
+			return hits, blocked, err
+		}
+		if len(hits) > 0 {
+			return hits, false, nil
+		}
+		last = hits
+	}
+	return last, false, nil
+}
+
+// searchDirectlyOnce asks a site for one keyword's results with a plain
+// request that carries session's cookies and user agent, when there is one.
+func searchDirectlyOnce(ctx context.Context, source Source, query string, session *SiteSession, watch func(host string, cookies []*http.Cookie)) ([]SearchHit, bool, error) {
 	target := source.searchURL(query)
 	if target == "" {
 		return nil, false, errors.New("这个站点还不支持搜索。")

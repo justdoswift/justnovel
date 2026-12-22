@@ -317,3 +317,28 @@ func parseHuanmengSearch(html string, base *url.URL) []SearchHit {
 	}
 	return dedupeHits(hits)
 }
+
+// huanmengSearchFallbacks lists shorter keywords to try when the site's
+// literal search finds nothing. Readers often leave out a particle such as
+// "的" that the title carries; a prefix or suffix of the typed query still
+// matches the title as a contiguous substring.
+func huanmengSearchFallbacks(query string) []string {
+	runes := []rune(trimParagraph(query))
+	if len(runes) < 4 {
+		return nil
+	}
+	const minLen = 3
+	const maxCandidates = 12
+	var out []string
+	for n := len(runes) - 1; n >= minLen && len(out) < maxCandidates; n-- {
+		prefix := trimParagraph(string(runes[:n]))
+		suffix := trimParagraph(string(runes[len(runes)-n:]))
+		if prefix != "" {
+			out = append(out, prefix)
+		}
+		if suffix != "" && suffix != prefix && len(out) < maxCandidates {
+			out = append(out, suffix)
+		}
+	}
+	return out
+}

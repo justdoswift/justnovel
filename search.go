@@ -33,6 +33,26 @@ func (s Source) parseSearch(html string, base *url.URL) []SearchHit {
 	return s.ParseSearch(html, base)
 }
 
+// searchQueries lists the keywords to try for a search, in order: the query
+// itself first, then any shorter fallbacks the source offers when its own
+// search returns no books.
+func (s Source) searchQueries(query string) []string {
+	queries := []string{query}
+	if s.SearchFallbacks == nil {
+		return queries
+	}
+	seen := map[string]bool{query: true}
+	for _, candidate := range s.SearchFallbacks(query) {
+		candidate = trimParagraph(candidate)
+		if candidate == "" || seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		queries = append(queries, candidate)
+	}
+	return queries
+}
+
 // answeredSearch reports whether the page is the site's results page at all,
 // rather than a homepage or a 404 the site answered instead of searching.
 //
