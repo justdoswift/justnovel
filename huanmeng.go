@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"sort"
@@ -39,6 +40,15 @@ func (huanmengAdapter) ParseChapter(html string, page *url.URL) (Chapter, error)
 	doc := decodeEntities(html)
 	title := huanmengChapterTitle(doc)
 	paragraphs := removeLeadingTitles(huanmengParagraphs(doc), title, identityTitle)
+	if len(paragraphs) == 0 {
+		// Volumes in light novels have illustration chapters that hold only
+		// images, with no prose at all. They are real chapters, so keep a
+		// placeholder paragraph rather than failing the whole download on
+		// one of them.
+		if count := huanmengImageCount(doc); count > 0 {
+			paragraphs = []string{fmt.Sprintf("（本章为插图，共 %d 张）", count)}
+		}
+	}
 	if len(paragraphs) == 0 {
 		return Chapter{}, errors.New("章节页 " + page.String() + " 抓到的不是正文页，或没有解析到有效正文。")
 	}
@@ -224,6 +234,14 @@ func huanmengChapterTitle(html string) string {
 		}
 	}
 	return ""
+}
+
+func huanmengImageCount(html string) int {
+	matches := allMatches(`<div([^>]*id="content"[^>]*)>(.*?)</div>`, html)
+	if len(matches) == 0 {
+		return 0
+	}
+	return len(allMatches(`<img[^>]*src="([^"]+)"`, matches[0][1]))
 }
 
 func huanmengChromeLine(line string) bool {
