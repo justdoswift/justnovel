@@ -95,7 +95,7 @@ func searchDirectlyOnce(ctx context.Context, source Source, query string, sessio
 	if err != nil {
 		return nil, false, err
 	}
-	page := decodePage(raw)
+	page := decodePageWithCharset(raw, resp.Header.Get("Content-Type"))
 
 	if resp.StatusCode == http.StatusForbidden || looksLikeChallengePage(page) {
 		return nil, true, nil

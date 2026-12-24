@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
@@ -563,25 +564,173 @@ func (c *Crawler) request(ctx context.Context, page string) (string, int, time.D
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
 		return "", resp.StatusCode, retryAfter(resp.Header.Get("Retry-After")), nil
 	}
-	return decodePage(body), 0, 0, nil
+	return decodePageWithCharset(body, resp.Header.Get("Content-Type")), 0, 0, nil
 }
 
 // decodePage reads a page in the encoding it declares, falling back from
 // UTF-16 with a byte order mark, through UTF-8, to GB18030, the encoding of
 // the older Chinese sites.
-func decodePage(body []byte) string {
+func decodePage(body []byte) string { return decodePageWithCharset(body, "") }
+
+// decodePageWithCharset reads a page the way its own declarations say: the
+// HTTP Content-Type's charset first, then the page's meta tag, then the bytes
+// themselves.
+//
+// The bytes decide over a declaration that contradicts them, because sites do
+// declare utf-8 while sending GBK, and a page whose declaration is trusted
+// blindly would be garbage.
+//
+// Decoding is tolerant on purpose. A body cut short mid-character (a dropped
+// connection, a truncated read) used to fail the decoder and fall through to
+// the raw bytes, which the window then drew as Latin letters and diamonds:
+// one unreadable byte turned a whole chapter into mojibake. Now whatever the
+// decoder managed to convert is kept, and only the broken byte becomes a
+// replacement character.
+func decodePageWithCharset(body []byte, contentType string) string {
 	if len(body) >= 2 && ((body[0] == 0xFF && body[1] == 0xFE) || (body[0] == 0xFE && body[1] == 0xFF)) {
 		if converted, _, err := transform.Bytes(unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewDecoder(), body); err == nil {
 			return string(converted)
 		}
 	}
+	switch declaredCharset(body, contentType) {
+	case "utf-8":
+		if validUTF8(body) {
+			return string(body)
+		}
+		return decodeNative(body)
+	case "gbk", "gb2312", "gb18030":
+		if text, ok := utf8WhenLegal(body); ok {
+			return text
+		}
+		return decodeTolerant(body, simplifiedchinese.GB18030.NewDecoder())
+	case "big5":
+		if text, ok := utf8WhenLegal(body); ok {
+			return text
+		}
+		return decodeTolerant(body, traditionalchinese.Big5.NewDecoder())
+	}
+	return decodeNative(body)
+}
+
+// decodeNative reads a page that declares nothing, judging by its bytes: valid
+// UTF-8 is UTF-8, otherwise the Chinese sites' GB18030, and Big5 when that is
+// what the bytes turn into.
+func decodeNative(body []byte) string {
 	if validUTF8(body) {
 		return string(body)
 	}
-	if converted, _, err := transform.Bytes(simplifiedchinese.GB18030.NewDecoder(), body); err == nil {
-		return string(converted)
+	if text := decodeTolerant(body, simplifiedchinese.GB18030.NewDecoder()); plausibleText(text) {
+		return text
 	}
-	return string(body)
+	if text := decodeTolerant(body, traditionalchinese.Big5.NewDecoder()); plausibleText(text) {
+		return text
+	}
+	return decodeTolerant(body, simplifiedchinese.GB18030.NewDecoder())
+}
+
+// decodeTolerant decodes as much as the decoder can, keeping the part it read
+// before a bad byte. The result is valid UTF-8 even when the input was not.
+func decodeTolerant(body []byte, decoder transform.Transformer) string {
+	converted, _, _ := transform.Bytes(decoder, body)
+	if len(converted) == 0 {
+		return strings.ToValidUTF8(string(body), "\uFFFD")
+	}
+	return strings.ToValidUTF8(string(converted), "\uFFFD")
+}
+
+// utf8WhenLegal returns the body as text when it is already valid UTF-8 and
+// carries something beyond ASCII: a page whose declaration says GBK cannot be
+// a GBK page if its bytes are legal UTF-8 Chinese.
+func utf8WhenLegal(body []byte) (string, bool) {
+	if !validUTF8(body) {
+		return "", false
+	}
+	for _, r := range string(body) {
+		if r > 127 {
+			return string(body), true
+		}
+	}
+	return "", false
+}
+
+// plausibleText reports whether a decode reads as text rather than noise: most
+// characters are printable, and few of them are replacements.
+func plausibleText(text string) bool {
+	runes := []rune(text)
+	if len(runes) == 0 {
+		return false
+	}
+	bad := 0
+	for _, r := range runes {
+		if r == '\uFFFD' || (r < 32 && r != '\n' && r != '\r' && r != '\t') {
+			bad++
+		}
+	}
+	return float64(bad)/float64(len(runes)) < 0.1
+}
+
+// declaredCharset reads the encoding a page names, from the HTTP header or
+// from its own meta tag.
+func declaredCharset(body []byte, contentType string) string {
+	if charset := charsetFromContentType(contentType); charset != "" {
+		return charset
+	}
+	head := body
+	if len(head) > 4096 {
+		head = head[:4096]
+	}
+	return charsetFromMeta(strings.ToLower(string(head)))
+}
+
+// charsetFromContentType reads charset=utf-8 from a Content-Type header.
+func charsetFromContentType(contentType string) string {
+	lowered := strings.ToLower(contentType)
+	i := strings.Index(lowered, "charset=")
+	if i < 0 {
+		return ""
+	}
+	value := lowered[i+len("charset="):]
+	value = strings.TrimLeft(value, "\"' ")
+	end := strings.IndexAny(value, ";\">' ")
+	if end >= 0 {
+		value = value[:end]
+	}
+	return normalizeCharset(value)
+}
+
+// charsetFromMeta reads the declared charset of a lowercased page head.
+func charsetFromMeta(head string) string {
+	const key = "charset="
+	for start := 0; ; {
+		i := strings.Index(head[start:], key)
+		if i < 0 {
+			return ""
+		}
+		value := head[start+i+len(key):]
+		value = strings.TrimLeft(value, "\"' ")
+		end := strings.IndexAny(value, ";\">' ")
+		if end >= 0 {
+			value = value[:end]
+		}
+		if charset := normalizeCharset(value); charset != "" {
+			return charset
+		}
+		start += i + len(key)
+	}
+}
+
+// normalizeCharset maps the names the sites use onto the few encodings this
+// reader implements.
+func normalizeCharset(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "utf-8", "utf8":
+		return "utf-8"
+	case "gbk", "gb2312", "gb18030", "x-gbk", "cp936":
+		return "gbk"
+	case "big5", "big5-hkscs", "cp950":
+		return "big5"
+	}
+	return ""
 }
 
 func validUTF8(b []byte) bool {
