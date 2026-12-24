@@ -8,3 +8,9 @@ justnovel
 .oil-ui/
 
 .perch/
+
+# 本机的 agent 脚手架与设计草稿：技能由 mygo install-skills 拉取，来源记在 skills-lock.json
+/.agents/
+/.claude/
+/AGENTS.md
+/previews/

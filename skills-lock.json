@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "kinetic-cut-app-icons": {
+      "commit": "b3a7877fec31afa2a24c155f36935a41b2a1b4b1",
+      "computedHash": "49c37b04a3efdae46e8bd12e56dd5af433b96113d1e92ab1bc23aff053c9ec2b",
+      "skillPath": "SKILL.md",
+      "source": "intobrand/kinetic-cut-app-icons",
+      "sourceType": "github"
+    },
+    "oil-pastel-icons": {
+      "commit": "74780af3b8c27b524960156d147c191184ae8fad",
+      "computedHash": "3ab9a62ba8d6d838338626c3a6cdb964ca282620d2a1a191855c9e56c7c2e188",
+      "skillPath": "SKILL.md",
+      "source": "intobrand/oil-pastel-icons",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
